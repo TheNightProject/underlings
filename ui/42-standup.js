@@ -187,10 +187,11 @@ async function tagStandup(day, id, ticket) {
   }
 }
 
+// A blank line before each heading, or Slack folds it into the bullet above it.
 function slackText(data) {
   const lines = [STANDUP_GREETING];
   for (const s of data.standup.sections) {
-    lines.push(s.title + ':');
+    lines.push('', s.title + ':');
     for (const g of s.groups) for (const l of g.lines) if (l.ticked) lines.push('- [' + l.tag + '] ' + l.text);
   }
   return lines.join('\n');

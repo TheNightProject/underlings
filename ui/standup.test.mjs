@@ -102,12 +102,14 @@ test('Copy for Slack copies the ticked lines in the shape of the post', async ()
   await page.settle(20);
   assert.equal(copied[0], [
     'Morning',
+    '',
     'Yesterday:',
     "- [ABC-1234] Merged order-book !895: require the billing:write scope on the invoice routes",
     '- [?] Merged atlas !9: tidy the panes',
     '- [Meeting: GBAC Rundown] 14:15 with Heidi and Niaj',
     '- [Review - ABC-4389] relay !1177, 6 comments, approved: narrow relay subscriptions',
     '- [Review - NoTicket] desk-booking !2, 5 comments, approved: use shared CI components',
+    '',
     'Today:',
     '- [ABC-4262] Address the review on atlas !45 (changes requested)',
     '- [Meeting: Architecture discussion] 10:30 with Niaj and Judy',
