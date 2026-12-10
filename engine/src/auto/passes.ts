@@ -5,7 +5,7 @@ import { addToQueue, loadAutoMemory, loadQueue, updateAutoMemory } from '../data
 import { keyParts } from '../refs.js';
 import { isOpen, mrKey, type AutoMemory, type AutoPass, type AutoTrigger, type Mr, type QueuedComment } from '../types.js';
 import { MAX_LAUNCHES_PER_POLL } from './config.js';
-import { passBlocking } from './gates.js';
+import { holdsApproval, passBlocking } from './gates.js';
 import { ineligible } from './guards.js';
 import { sendAt } from './hold.js';
 import { closePass, foundBy, passIdOf, retireShadows, settle, supersedePass } from './ledger.js';
@@ -20,11 +20,11 @@ const VERDICT_TEXT = {
   changes: 'Request changes: the pass found something blocking.',
 };
 
-/** Your unresolved threads the pass is not answering as fixed; null when they could not be read. */
+/** Your unresolved threads, past the asides, the pass is not answering as fixed; null when they could not be read. */
 function standing(threads: Discussion[] | null, found: QueuedComment[], me: string): number | null {
   if (!threads) return null;
   const fixed = new Set(found.filter((c) => c.kind === 'reply' && c.outcome === 'fixed').map((c) => c.replyTo));
-  return threads.filter((t) => !t.resolved && t.notes.some((n) => n.author === me) && !fixed.has(t.id)).length;
+  return threads.filter((t) => holdsApproval(t, me) && !fixed.has(t.id)).length;
 }
 
 /** Decided from what the pass queued and from GitLab, never from anything the agent said. */

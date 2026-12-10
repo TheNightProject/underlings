@@ -3,6 +3,15 @@ import type { Mr, QueuedComment, Severity } from '../types.js';
 
 export const BLOCKING: Severity[] = ['CRITICAL', 'MAJOR'];
 
+/** A thread opened as a nit, a NAB, a Consider or an FYI asks nothing of the author before it merges. */
+const ASIDE = /^[\s*_\[]*(NIT|NAB|CONSIDER|FYI)\b/i;
+
+/** Unresolved, with a note of yours, and opened as more than an aside: the author owes you something on it. */
+export function holdsApproval(thread: Discussion, me: string): boolean {
+  if (thread.resolved || !thread.notes.some((n) => n.author === me)) return false;
+  return !ASIDE.test(thread.notes[0]?.body ?? '');
+}
+
 /** Read off what the pass queued, so nothing the agent says in words can change it. */
 export function passBlocking(items: QueuedComment[]): boolean {
   return items.some((c) => (c.kind ?? 'finding') === 'finding' && BLOCKING.includes(c.severity));
@@ -64,7 +73,7 @@ export interface GateLimits {
 type Gate = (f: ApprovalFacts, limits: GateLimits) => string | null;
 
 function yourOpenThreads(f: ApprovalFacts): number {
-  return f.threads.filter((t) => !t.resolved && t.notes.some((n) => n.author === f.me)).length;
+  return f.threads.filter((t) => holdsApproval(t, f.me)).length;
 }
 
 const GATES: Gate[] = [
