@@ -3,7 +3,7 @@ import { KEY_PATTERN, PROJECT_KEY, TICKET_KEY } from '../ticketkeys.js';
 import { sectionPattern, ticketTemplate } from '../tickettemplate.js';
 import type { NewTicket, TicketView } from '../ticketsource.js';
 import type { Ticket } from '../types.js';
-import { runAcli, type AcliOptions } from './acli.js';
+import { GAVE_UP_MS, runAcli, type AcliOptions } from './acli.js';
 import { loadSettings } from './store.js';
 
 const SEARCH_TIMEOUT_MS = 90_000;
@@ -15,11 +15,23 @@ function site(): string {
   return loadSettings().jiraSite;
 }
 
+interface AcliFailure {
+  stdout?: string;
+  stderr?: string;
+  message?: string;
+  killed?: boolean;
+  ranMs?: number;
+}
+
+/** Jira kept acli waiting until one of them gave up, rather than refusing it. */
+export class JiraSlow extends Error {}
+
 /** acli says what went wrong on its first line of output; the exit status says nothing. */
 function acliError(err: unknown, timeout?: number): Error {
-  const out = err as { stdout?: string; stderr?: string; message?: string; killed?: boolean };
-  if (out.killed && timeout) return new Error(`Jira did not answer acli within ${timeout / 1000} s`);
+  const out = err as AcliFailure;
+  if (out.killed && timeout) return new JiraSlow(`Jira did not answer acli within ${timeout / 1000} s`);
   const said = `${out.stdout ?? ''}\n${out.stderr ?? ''}`.split('\n').map((l) => l.trim()).find(Boolean);
+  if ((out.ranMs ?? 0) >= GAVE_UP_MS) return new JiraSlow(`Jira did not answer acli within ${Math.round((out.ranMs ?? 0) / 1000)} s, so acli gave up${said ? ` (${said.replace(/^[^\w]*/, '')})` : ''}`);
   return new Error(said ?? out.message ?? 'acli failed');
 }
 
@@ -71,14 +83,15 @@ function toTicket(raw: RawIssue): Ticket {
   };
 }
 
+// A search someone waits on is asked again once when Jira was only slow; a background one waits for its next turn instead.
 async function searchRaw(jql: string, limit: number, fields: string, options: AcliOptions = {}): Promise<RawIssue[]> {
-  const data = (await acli([
-    'jira', 'workitem', 'search',
-    '--jql', jql,
-    '--fields', fields,
-    '--limit', String(limit),
-    '--json',
-  ], SEARCH_TIMEOUT_MS, options)) as (RawIssue | null)[] | { issues?: RawIssue[] };
+  const args = ['jira', 'workitem', 'search', '--jql', jql, '--fields', fields, '--limit', String(limit), '--json'];
+  const data = (await acli(args, SEARCH_TIMEOUT_MS, options).catch((err: unknown) => {
+    if (!(err instanceof JiraSlow) || options.priority === 'background') throw err;
+    return acli(args, SEARCH_TIMEOUT_MS, options).catch((again: unknown) => {
+      throw again instanceof JiraSlow ? new JiraSlow(`${again.message}, twice: Atlassian may be slow, so try again shortly`) : again;
+    });
+  })) as (RawIssue | null)[] | { issues?: RawIssue[] };
   const issues = Array.isArray(data) ? data : data.issues ?? [];
   return issues.filter((issue): issue is RawIssue => Boolean(issue?.key));
 }

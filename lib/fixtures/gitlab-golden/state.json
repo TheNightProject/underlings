@@ -489,6 +489,7 @@
                 {
                   "id": "merged",
                   "title": "Merged",
+                  "source": "gitlab",
                   "lines": [
                     {
                       "id": "merged:acme/web!18",
@@ -503,6 +504,7 @@
                 {
                   "id": "opened",
                   "title": "Opened",
+                  "source": "gitlab",
                   "lines": [
                     {
                       "id": "opened:acme/engine!12",
@@ -517,6 +519,7 @@
                 {
                   "id": "moved",
                   "title": "Tickets moved",
+                  "source": "tickets",
                   "lines": [
                     {
                       "id": "moved:ABC-106",
@@ -531,6 +534,7 @@
                 {
                   "id": "meetings",
                   "title": "Meetings",
+                  "source": "calendar",
                   "lines": [],
                   "error": null,
                   "note": "Add your calendar's secret iCal address in Settings, under Standup, to list your meetings."
@@ -538,6 +542,7 @@
                 {
                   "id": "reviews",
                   "title": "Reviews",
+                  "source": "gitlab",
                   "lines": [
                     {
                       "id": "review:acme/engine!7",
@@ -573,6 +578,7 @@
                 {
                   "id": "open",
                   "title": "Open MRs",
+                  "source": "gitlab",
                   "lines": [
                     {
                       "id": "open:acme/engine!12",
@@ -593,6 +599,7 @@
                 {
                   "id": "progress",
                   "title": "Tickets in progress",
+                  "source": "tickets",
                   "lines": [],
                   "error": null,
                   "note": null
@@ -600,6 +607,7 @@
                 {
                   "id": "today-meetings",
                   "title": "Meetings",
+                  "source": "calendar",
                   "lines": [],
                   "error": null,
                   "note": "Add your calendar's secret iCal address in Settings, under Standup, to list your meetings."

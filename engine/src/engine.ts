@@ -48,7 +48,7 @@ export { ticketTemplateOf } from './tickettemplate.js';
 export { applyModelPreset, modelUsage, recordUsage, saveEveryEffort, saveModel } from './models.js';
 export { buildQaBoard, QA_BUCKETS, type QaBoard, type QaMerged, type QaMr, type QaRequest, type QaTicket } from './qa/board.js';
 export { readGitlabWork, readTicketMoves, type GitlabWork, type WorkMove } from './game/work.js';
-export { buildStandup, type Standup, type StandupGroup, type StandupRequest, type StandupSection } from './standup/build.js';
+export { buildStandup, STANDUP_OUTLINE, type Standup, type StandupGroup, type StandupRequest, type StandupSection, type StandupSource } from './standup/build.js';
 export { type StandupLine } from './standup/compose.js';
 export { calendarEvents, fetchCalendar, type CalendarEvent } from './standup/calendar.js';
 export { rediscoverRepos, repoMatch, updateSettings } from './settingsedit.js';
