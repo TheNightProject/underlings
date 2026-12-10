@@ -2,6 +2,19 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.7.1 (2026-12-10)
+
+### Changed
+
+- Full auto approves past your open nits, NABs, Considers and FYIs; a CRITICAL, MAJOR, MINOR, QUESTION or unlabelled thread of yours still holds the approval
+
+### Fixed
+
+- A Jira search acli gave up on after a minute is asked once more, and if Jira is slow again the standup says so instead of "failed to search work items"
+- A standup group whose source failed reads failed, not none, with Try again, which reads that source alone and keeps your ticks
+- While a standup is worked out, each group shows a spinner until its source answers, and the page names what it is still waiting on
+- Copy for Slack and the short standup leave a blank line before each heading, so Slack keeps Today off the last bullet
+
 ## 1.7.0 (2026-11-25)
 
 ### New
