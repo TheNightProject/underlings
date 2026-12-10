@@ -454,6 +454,26 @@ test('a thread of yours the pass answers fixed still lets it approve', async () 
   assert.equal(loadQueue().find((c) => c.kind === 'verdict')?.verdict, 'approve');
 });
 
+test('your open nits, NABs, Considers and FYIs still let it approve, and the approval goes', async () => {
+  const fake = fakeWorld();
+  const asides = ['**NIT** spacing', 'NAB: rename later', '[Consider] a map here', 'fyi this is slow'];
+  fake.world.threads = asides.map((body, n) => thread(`t${n}`, [note(ME, body, '2026-11-01T00:00:00Z')]));
+  await finishedPass(fake);
+  assert.equal(loadQueue().find((c) => c.kind === 'verdict')?.verdict, 'approve');
+  await afterHold(fake);
+  assert.equal(verdictsPosted(fake).length, 1);
+});
+
+test('a question or an unlabelled thread of yours still holds the approval', async () => {
+  for (const body of ['**QUESTION** why here?', 'this drops the last row']) {
+    resetState();
+    const fake = fakeWorld();
+    fake.world.threads = [thread('t1', [note(ME, body, '2026-11-01T00:00:00Z')])];
+    await finishedPass(fake);
+    assert.ok(!loadQueue().some((c) => c.kind === 'verdict'), body);
+  }
+});
+
 test('no approval is drafted over changes you requested yourself, or when your threads cannot be read', async () => {
   const fake = fakeWorld({ mrs: [mr({ mergeStatus: 'REQUESTED_CHANGES', reviewStates: { [ME]: 'REQUESTED_CHANGES' } })] });
   await finishedPass(fake);
