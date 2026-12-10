@@ -4,6 +4,8 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const MAX_BUFFER = 32 * 1024 * 1024;
 const AT_ONCE = 3;
+/** acli gives up on Jira itself after about a minute, with an error that does not say so; one that ran this long gave up. */
+export const GAVE_UP_MS = Number(process.env['UNDERLINGS_ACLI_GAVE_UP_MS'] ?? 50_000);
 
 export type AcliPriority = 'now' | 'background';
 
@@ -34,9 +36,13 @@ export function runAcli(args: string[], { timeout, priority = 'now' }: AcliRun =
   });
 }
 
+// A failure carries how long its process ran, so one that waited on Jira can be told from one Jira refused.
 async function runInTurn(args: string[], timeout: number | undefined, priority: AcliPriority): Promise<AcliOutput> {
+  const started = Date.now();
   try {
     return await run(acliPath(), args, { maxBuffer: MAX_BUFFER, timeout });
+  } catch (err) {
+    throw Object.assign(err as object, { ranMs: Date.now() - started });
   } finally {
     running -= 1;
     if (priority === 'background') background -= 1;

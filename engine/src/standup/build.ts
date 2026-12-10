@@ -13,8 +13,33 @@ const AT_ONCE = 6;
 export const MOVED_TO = ['QA', 'Resolved', 'Done', 'Closed'];
 export const NO_CALENDAR = 'Add your calendar\'s secret iCal address in Settings, under Standup, to list your meetings.';
 
+/** Where a group's lines come from, so a failed one can be read again on its own. */
+export type StandupSource = 'gitlab' | 'tickets' | 'calendar';
+
+/** Every group the standup has, in order, so the page can show where each is up to before any has answered. */
+export const STANDUP_OUTLINE: { id: 'yesterday' | 'today'; title: string; groups: { id: string; title: string; source: StandupSource }[] }[] = [
+  { id: 'yesterday', title: 'Yesterday', groups: [
+    { id: 'merged', title: 'Merged', source: 'gitlab' },
+    { id: 'opened', title: 'Opened', source: 'gitlab' },
+    { id: 'moved', title: 'Tickets moved', source: 'tickets' },
+    { id: 'meetings', title: 'Meetings', source: 'calendar' },
+    { id: 'reviews', title: 'Reviews', source: 'gitlab' },
+  ] },
+  { id: 'today', title: 'Today', groups: [
+    { id: 'open', title: 'Open MRs', source: 'gitlab' },
+    { id: 'progress', title: 'Tickets in progress', source: 'tickets' },
+    { id: 'today-meetings', title: 'Meetings', source: 'calendar' },
+  ] },
+];
+
+const SOURCE_OF = new Map(STANDUP_OUTLINE.flatMap((s) => s.groups.map((g) => [g.id, g.source] as const)));
+
 export interface StandupRequest {
   day: string;
+  /** Read only these sources, and answer with only their groups. */
+  only?: StandupSource[];
+  /** Told as each source answers or fails, so the page can say what it is still waiting on. */
+  onProgress?: (source: StandupSource, ok: boolean) => void;
   today?: string;
   excludedRepos?: string[];
   calendarAddress?: string | null;
@@ -27,6 +52,7 @@ export interface StandupRequest {
 export interface StandupGroup {
   id: string;
   title: string;
+  source: StandupSource;
   lines: StandupLine[];
   error: string | null;
   note: string | null;
@@ -53,23 +79,39 @@ export async function buildStandup(request: StandupRequest): Promise<Standup> {
   const format = { timeZone: zone, region: request.region ?? savedLocale().region, clock: request.clock ?? savedLocale().clock };
   const today = request.today ?? workingDay(day, 1, request.workDays ?? workDays());
   const excluded = request.excludedRepos ?? DEFAULT_EXCLUDED;
-  const me = forgeOf(GITLAB).me();
-  const [gitlab, open, moves, progress, meetings] = await Promise.allSettled([
-    me.then((name) => gitlabDay(name, day, zone)),
-    me.then(() => openMrs()),
-    movesOn(day),
-    ticketsInProgress(),
-    request.calendarAddress ? fetchCalendar(request.calendarAddress).then((ics) => meetingsOn(ics, [day, today], zone)) : Promise.resolve(null),
-  ]);
+  const wants = (source: StandupSource) => !request.only || request.only.includes(source);
+  const me = wants('gitlab') || wants('tickets') ? forgeOf(GITLAB).me() : skip<string>();
+  const gitlabP = wants('gitlab') ? me.then((name) => gitlabDay(name, day, zone)) : skip<GitlabDay>();
+  // Tickets in progress need your open MRs too, to leave out a ticket one of them already covers.
+  const openP = wants('gitlab') || wants('tickets') ? me.then(() => openMrs()) : skip<OpenMr[]>();
+  const movesP = wants('tickets') ? movesOn(day) : skip<Move[]>();
+  const progressP = wants('tickets') ? ticketsInProgress() : skip<Ticket[]>();
+  const calendarP = !wants('calendar') ? skip<Map<string, Meeting[]>>()
+    : request.calendarAddress ? fetchCalendar(request.calendarAddress).then((ics) => meetingsOn(ics, [day, today], zone)) : Promise.resolve(null);
+  const tell = (source: StandupSource, parts: Promise<unknown>[]) => {
+    if (wants(source)) void Promise.all(parts).then(() => request.onProgress?.(source, true), () => request.onProgress?.(source, false));
+  };
+  tell('gitlab', [gitlabP, openP]);
+  tell('tickets', [movesP, progressP]);
+  tell('calendar', [calendarP]);
+  const [gitlab, open, moves, progress, meetings] = await Promise.allSettled([gitlabP, openP, movesP, progressP, calendarP]);
+  const kept = (groups: StandupGroup[]) => groups.filter((g) => wants(g.source));
   return {
     day,
     today,
     generatedAt: new Date().toISOString(),
     sections: [
-      { id: 'yesterday', title: 'Yesterday', day, groups: yesterdayGroups(day, excluded, gitlab, moves, meetings, format) },
-      { id: 'today', title: 'Today', day: today, groups: todayGroups(today, excluded, open, progress, meetings, format) },
+      { id: 'yesterday', title: 'Yesterday', day, groups: kept(yesterdayGroups(day, excluded, gitlab, moves, meetings, format)) },
+      { id: 'today', title: 'Today', day: today, groups: kept(todayGroups(today, excluded, open, progress, meetings, format)) },
     ],
   };
+}
+
+// A source not asked for is never read; its groups are dropped before anything sees this.
+function skip<T>(): Promise<T> {
+  const never = Promise.reject<T>(new Error('not asked for'));
+  never.catch(() => {});
+  return never;
 }
 
 type Settled<T> = PromiseSettledResult<T>;
@@ -103,8 +145,9 @@ function settled<T, R>(result: Settled<T>, then: (value: T) => R): Outcome<R> {
 }
 
 function group<T>(id: string, title: string, outcome: Outcome<T>, pick: (value: T) => StandupLine[] = (v) => v as StandupLine[]): StandupGroup {
-  if ('error' in outcome) return { id, title, lines: [], error: outcome.error, note: null };
-  return { id, title, lines: pick(outcome.value), error: null, note: null };
+  const source = SOURCE_OF.get(id) as StandupSource;
+  if ('error' in outcome) return { id, title, source, lines: [], error: outcome.error, note: null };
+  return { id, title, source, lines: pick(outcome.value), error: null, note: null };
 }
 
 function unread(result: Settled<GitlabDay>, actions: string[]): string | null {
@@ -116,7 +159,7 @@ function unread(result: Settled<GitlabDay>, actions: string[]): string | null {
 }
 
 function meetingGroup(id: string, result: Meetings, day: string, format: Format): StandupGroup {
-  if (result.status === 'fulfilled' && result.value === null) return { id, title: 'Meetings', lines: [], error: null, note: NO_CALENDAR };
+  if (result.status === 'fulfilled' && result.value === null) return { id, title: 'Meetings', source: 'calendar', lines: [], error: null, note: NO_CALENDAR };
   const clock = (m: Meeting) => formatted(m.at, { hour: '2-digit', minute: '2-digit' }, format);
   return group(id, 'Meetings', settled(result, (found) => meetingLines(found?.get(day) ?? [], id, clock)));
 }

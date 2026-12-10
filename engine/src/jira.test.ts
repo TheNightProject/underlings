@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 
 process.env['UNDERLINGS_STATE_DIR'] = mkdtempSync(join(tmpdir(), 'jira-test-'));
 process.env['UNDERLINGS_JIRA_SITE'] = 'example.atlassian.net';
+// acli gives up after about a minute; here a run of 100 ms is as long.
+process.env['UNDERLINGS_ACLI_GAVE_UP_MS'] = '100';
 
 interface Call {
   cmd: string;
@@ -213,13 +215,39 @@ test('finished statuses named in the settings are left out by name', async () =>
   assert.equal(doneClause('Closed, Won\'t "Do", Done'), 'status NOT IN (Closed, "Won\'t \\"Do\\"", Done)');
 });
 
-test('a Jira that does not answer is given up on, a search after 90 s and a view after 30, and says so plainly', async () => {
+test('a Jira that does not answer is given up on, a search after 90 s, asked once more, and a view after 30, and says so plainly', async () => {
   reply = () => Promise.reject(Object.assign(new Error('Command failed: acli jira workitem'), { killed: true, stdout: '', stderr: '' }));
-  await assert.rejects(fetchMyTickets(), { message: 'Jira did not answer acli within 90 s' });
+  await assert.rejects(fetchMyTickets(), { message: 'Jira did not answer acli within 90 s, twice: Atlassian may be slow, so try again shortly' });
   await assert.rejects(viewTicket('ABC-12'), { message: 'Jira did not answer acli within 30 s' });
   reply = () => Promise.resolve({ stdout: '' });
   await transitionTicket('ABC-12', 'QA');
-  assert.deepEqual(calls.map((c) => [c.args[2], c.options['timeout']]), [['search', 90_000], ['view', 30_000], ['transition', 60_000]]);
+  assert.deepEqual(calls.map((c) => [c.args[2], c.options['timeout']]), [['search', 90_000], ['search', 90_000], ['view', 30_000], ['transition', 60_000]]);
+});
+
+const gaveUp = () => new Promise<never>((_, reject) => setTimeout(() => reject(Object.assign(new Error('Command failed: acli jira workitem'), { stdout: '✗ Error: failed to search work items', stderr: '' })), 120));
+
+test('a search acli gave up on after a long wait is asked once more, and the second answer is the one that counts', async () => {
+  let tries = 0;
+  reply = () => (++tries === 1 ? gaveUp() : Promise.resolve({ stdout: JSON.stringify([{ key: 'ABC-1', fields: { summary: 'One', status: { name: 'QA' } } }]) }));
+  assert.deepEqual((await fetchMyTickets()).map((t) => t.key), ['ABC-1']);
+  assert.equal(tries, 2);
+});
+
+test('a search acli gave up on twice says Jira was slow, not that the search failed', async () => {
+  reply = gaveUp;
+  await assert.rejects(fetchMyTickets(), (err: Error) => /^Jira did not answer acli within 0 s, so acli gave up \(Error: failed to search work items\), twice: Atlassian may be slow/.test(err.message));
+  assert.equal(calls.length, 2);
+});
+
+test('a refusal is not asked again, nor is a slow search in the background, nor a move', async () => {
+  reply = () => Promise.reject(Object.assign(new Error('acli failed'), { stdout: '✗ Error: unauthorized', stderr: '' }));
+  await assert.rejects(fetchMyTickets(), { message: '✗ Error: unauthorized' });
+  assert.equal(calls.length, 1);
+  reply = gaveUp;
+  await assert.rejects(fetchTicketKeys('project = ABC', { priority: 'background' }), /so acli gave up/);
+  assert.equal(calls.length, 2);
+  await assert.rejects(transitionTicket('ABC-12', 'QA'), /failed to search work items/);
+  assert.equal(calls.length, 3, 'a move is a write, so it is never sent twice');
 });
 
 test('a read asked for in the background waits behind one someone is waiting on, whichever came first', async () => {

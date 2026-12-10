@@ -225,3 +225,36 @@ test('a day that is not a date is refused before anything is asked', async () =>
   await assert.rejects(buildStandup({ day: '9 Nov' }), /looks like 2026-11-09/);
   assert.deepEqual(asked, []);
 });
+
+test('every group names the source it comes from, in the outline\'s order', async () => {
+  const { STANDUP_OUTLINE } = await import('./standup/build.js');
+  const built = await buildStandup({ day: '2026-11-09', calendarAddress: CALENDAR });
+  assert.deepEqual(
+    built.sections.map((s) => [s.id, s.groups.map((g) => [g.id, g.title, g.source])]),
+    STANDUP_OUTLINE.map((s) => [s.id, s.groups.map((g) => [g.id, g.title, g.source])]),
+  );
+});
+
+test('a source read on its own asks nothing of the others and answers with its groups alone', async () => {
+  const built = await buildStandup({ day: '2026-11-09', calendarAddress: CALENDAR, only: ['tickets'] });
+  assert.deepEqual(built.sections.map((s) => s.groups.map((g) => g.id)), [['moved'], ['progress']]);
+  assert.equal(groupOf(built, 'moved')?.lines.length, 3);
+  assert.ok(!asked.some((a) => a.startsWith('/events') || a === CALENDAR), 'GitLab events and the calendar are not read');
+  assert.ok(asked.some((a) => a.startsWith('/merge_requests')), 'open MRs are, to leave out a ticket one covers');
+  jql.length = 0;
+  const calendar = await buildStandup({ day: '2026-11-09', calendarAddress: CALENDAR, only: ['calendar'] });
+  assert.deepEqual(calendar.sections.map((s) => s.groups.map((g) => g.id)), [['meetings'], ['today-meetings']]);
+  assert.deepEqual(jql, []);
+});
+
+test('each source is reported as it answers or fails', async () => {
+  jiraDown = 'Error: failed to search work items';
+  const heard: [string, boolean][] = [];
+  await buildStandup({ day: '2026-11-09', onProgress: (source, ok) => heard.push([source, ok]) });
+  await new Promise(setImmediate);
+  assert.deepEqual(heard.sort(), [['calendar', true], ['gitlab', true], ['tickets', false]]);
+  heard.length = 0;
+  await buildStandup({ day: '2026-11-09', only: ['gitlab'], onProgress: (source, ok) => heard.push([source, ok]) });
+  await new Promise(setImmediate);
+  assert.deepEqual(heard, [['gitlab', true]]);
+});

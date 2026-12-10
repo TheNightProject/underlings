@@ -908,6 +908,14 @@ beside it, starts empty: nothing in a repo named there is listed, and an open MR
 covers its ticket. A source that cannot be read says why in its own
 group and the rest still shows.
 
+While a day is worked out, each group shows a spinner until its source, GitLab, Jira (or GitHub
+Issues) or your calendar, has answered, and the line above the list names the ones still being
+waited on; before the first answer every group to come is listed, reading or read. A group whose
+source failed reads **failed**, not none, with **Try again**, which reads that source alone and
+leaves the other groups, and what you ticked in them, as they are. acli gives up on a Jira that
+keeps it waiting after about a minute and only says the search failed, so a search that took that
+long is asked once more, and if Jira is slow again the group says so.
+
 ## Calendar
 
 **Calendar**, under Work in the rail, shows your Google Calendar, read from the same secret iCal

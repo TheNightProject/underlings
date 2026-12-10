@@ -17,11 +17,17 @@ function snapshot() {
 }
 
 const line = (id, tag, text, extra = {}) => ({ id, tag, text, ticked: true, ...extra });
-const group = (id, title, lines, extra = {}) => ({ id, title, lines, error: null, note: null, ...extra });
+const SOURCE = { merged: 'gitlab', opened: 'gitlab', moved: 'tickets', meetings: 'calendar', reviews: 'gitlab', open: 'gitlab', progress: 'tickets', 'today-meetings': 'calendar' };
+const OUTLINE = [
+  { id: 'yesterday', title: 'Yesterday', groups: ['merged', 'opened', 'moved', 'meetings', 'reviews'].map((id) => ({ id, title: id, source: SOURCE[id] })) },
+  { id: 'today', title: 'Today', groups: ['open', 'progress', 'today-meetings'].map((id) => ({ id, title: id, source: SOURCE[id] })) },
+];
+const SOURCES = { gitlab: 'GitLab', tickets: 'Jira', calendar: 'your calendar' };
+const group = (id, title, lines, extra = {}) => ({ id, title, source: SOURCE[id], lines, error: null, note: null, ...extra });
 
 function standup({ calendarSet = true, day = '2026-11-09' } = {}) {
   return {
-    day, defaultDay: '2026-11-09', latest: '2026-11-10', generating: false, error: null, calendarSet, excludedRepos: ['tooling/dashboard', 'tooling/sandbox'],
+    day, defaultDay: '2026-11-09', latest: '2026-11-10', generating: false, waiting: [], sources: SOURCES, outline: OUTLINE, error: null, calendarSet, excludedRepos: ['tooling/dashboard', 'tooling/sandbox'],
     standup: {
       day, today: '2026-11-10', generatedAt: AT,
       sections: [
@@ -172,7 +178,7 @@ test('the day picker reads the day picked, steps over weekends, and offers the w
 test('Generate asks the worker again for the day shown, and says while it works', async () => {
   const page = await open({ data: { ...standup(), generating: true } });
   assert.equal(page.$('#standup-generate').disabled, true);
-  assert.match(text(page.$('#main')), /Working out Monday 9 November from GitLab, Jira and your calendar/);
+  assert.match(text(page.$('#main')), /Working out Monday 9 November…/);
   const idle = await open();
   idle.$('#standup-generate').click();
   await idle.settle(40);
@@ -252,3 +258,38 @@ test('a standup too long to post says so, and one that fits does not', async () 
   const fits = await open();
   assert.equal(fits.$('.standup-hint-long'), null);
 });
+
+test('a group whose source failed says failed, not none, and Try again reads that source alone', async () => {
+  const page = await open();
+  const moved = page.$('[data-group="moved"]');
+  assert.equal(text(moved.querySelector('.standup-group-head .meta')), 'failed');
+  assert.ok(moved.classList.contains('failed'));
+  assert.match(text(moved.querySelector('.standup-failed')), /Jira did not answer acli within 30 s\s*Try again/);
+  assert.equal(page.$$('.standup-retry').length, 1, 'only the failed group offers it');
+  byId(page, 'standup-retry-moved').click();
+  await page.settle(20);
+  assert.deepEqual(page.posts, [['/api/standup/retry', { day: '2026-11-09', source: 'tickets' }]]);
+});
+
+test('while a day is worked out, each group still being read shows so, and the page says what it waits on', async () => {
+  const page = await open({ data: { ...standup(), generating: true, waiting: ['tickets', 'calendar'] } });
+  assert.match(text(page.$('.standup-status')), /Working out Monday 9 November… Still waiting on Jira and your calendar\./);
+  const reading = page.$$('.standup-group.loading').map((g) => g.dataset.group);
+  assert.deepEqual(reading, ['moved', 'meetings', 'today-meetings']);
+  assert.equal(text(page.$('[data-group="moved"] .standup-group-head .meta')), 'Reading Jira…');
+  assert.equal(page.$('[data-group="moved"] .standup-failed'), null, 'an old failure gives way while it is read again');
+  assert.equal(byId(page, 'standup-retry-moved'), null);
+  assert.equal(text(page.$('[data-group="merged"] .standup-group-head .meta')), '2 of 2', 'what has been read stays as it was');
+});
+
+test('before the first answer the page shows every group to come, each reading or read', async () => {
+  const page = await open({ data: { ...standup(), standup: null, generating: true, waiting: ['gitlab'] } });
+  assert.deepEqual(page.$$('.standup-skeleton').map((s) => s.dataset.section), ['yesterday', 'today']);
+  assert.deepEqual(page.$$('.standup-skeleton .standup-group').map((g) => [g.dataset.group, text(g.querySelector('.meta'))]), [
+    ['merged', 'Reading GitLab…'], ['opened', 'Reading GitLab…'], ['moved', 'read'], ['meetings', 'read'], ['reviews', 'Reading GitLab…'],
+    ['open', 'Reading GitLab…'], ['progress', 'read'], ['today-meetings', 'read'],
+  ]);
+  const done = await open({ data: { ...standup(), standup: null } });
+  assert.equal(done.$('.standup-skeleton'), null);
+});
+

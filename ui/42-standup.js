@@ -37,15 +37,34 @@ function viewStandup() {
     data?.error ? banner('Could not work out ' + dayName(day) + ': ' + data.error, true) : null,
     standupWaiting(box, data, day),
     data?.standup ? standupShort(data) : null,
-    data?.standup ? data.standup.sections.map((s) => standupSection(data, s)) : null,
+    data?.standup ? data.standup.sections.map((s) => standupSection(data, s)) : standupSkeleton(data),
     data?.standup ? el('details', { class: 'section standup-preview' }, el('summary', {}, 'What Copy for Slack copies', el('span', { class: 'meta' }, plural(slackText(data).length, 'character'))), el('pre', {}, slackText(data))) : null,
   ];
 }
 
 function standupWaiting(box, data, day) {
-  if (data?.generating) return el('p', { class: 'empty' }, icon('clock'), (data.standup ? 'Working out ' : 'Working out the standup for ') + dayName(day) + ' from GitLab, Jira and your calendar…');
+  if (data?.generating) {
+    const left = (data.waiting ?? []).map((source) => sourceName(data, source));
+    return el('p', { class: 'empty standup-status' }, standupSpinner(), (data.standup ? 'Working out ' : 'Working out the standup for ') + dayName(day) + '…',
+      left.length ? el('span', { class: 'meta' }, ' Still waiting on ' + andList(left) + '.') : null);
+  }
   if (!data && !box.error) return el('p', { class: 'empty' }, icon('clock'), 'Reading the standup…');
   return null;
+}
+
+const sourceName = (data, source) => data.sources?.[source] ?? source;
+const andList = (words) => (words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' + words.at(-1) : words[0] ?? '');
+const standupSpinner = () => el('span', { class: 'standup-spinner', 'aria-hidden': 'true' });
+const sourceLoading = (data, source) => Boolean(data?.generating && data.waiting?.includes(source));
+
+// Before the first answer the page shows every group it will have, each reading or read.
+function standupSkeleton(data) {
+  if (!data?.generating || !data.outline) return null;
+  return data.outline.map((s) => el('section', { class: 'section standup-section standup-skeleton', 'data-section': s.id },
+    el('h2', {}, icon(s.id === 'today' ? 'play' : 'check-circle'), s.title),
+    s.groups.map((g) => el('div', { class: 'standup-group' + (sourceLoading(data, g.source) ? ' loading' : ''), 'data-group': g.id },
+      el('div', { class: 'standup-group-head' }, el('span', { class: 'standup-group-title' }, g.title),
+        sourceLoading(data, g.source) ? el('span', { class: 'meta' }, standupSpinner(), 'Reading ' + sourceName(data, g.source) + '…') : el('span', { class: 'meta' }, 'read'))))));
 }
 
 const dayName = (day) => (day ? dayText(day, { weekday: 'long', day: 'numeric', month: 'long' }) : '');
@@ -120,17 +139,31 @@ function standupSection(data, s) {
     s.groups.map((g) => standupGroup(data, g)));
 }
 
+// A group whose source is being read shows so; one that failed says failed, never none, and can be read again on its own.
 function standupGroup(data, g) {
   const ticked = g.lines.filter((l) => l.ticked).length;
   const all = g.lines.length > 0 && ticked === g.lines.length;
-  return el('div', { class: 'standup-group', 'data-group': g.id },
+  const loading = sourceLoading(data, g.source);
+  return el('div', { class: 'standup-group' + (loading ? ' loading' : '') + (g.error ? ' failed' : ''), 'data-group': g.id },
     el('label', { class: 'standup-group-head' },
       g.lines.length ? standupCheck('sg-' + g.id, all, ticked > 0 && !all, 'Tick every line under ' + g.title, () => tickStandup(data, g.lines.map((l) => l.id), !all)) : null,
       el('span', { class: 'standup-group-title' }, g.title),
-      el('span', { class: 'meta' }, g.lines.length ? ticked + ' of ' + g.lines.length : 'none')),
-    g.error ? el('p', { class: 'hint bad' }, g.error) : null,
+      loading ? el('span', { class: 'meta' }, standupSpinner(), 'Reading ' + sourceName(data, g.source) + '…')
+        : g.error ? el('span', { class: 'meta bad' }, 'failed')
+        : el('span', { class: 'meta' }, g.lines.length ? ticked + ' of ' + g.lines.length : 'none')),
+    g.error && !loading ? el('div', { class: 'standup-failed' }, el('p', { class: 'hint bad' }, g.error), standupRetry(data, g)) : null,
     g.note ? el('p', { class: 'hint' }, g.note, data.calendarSet ? null : [' ', el('a', { class: 'fix-link', ...inPage('#settings') }, icon('settings'), 'Settings')]) : null,
     g.lines.length ? el('ul', { class: 'standup-lines' }, g.lines.map((l) => standupLine(data, l))) : null);
+}
+
+function standupRetry(data, g) {
+  const busy = ui.busy.has('standup-retry:' + g.source);
+  return el('button', { class: 'standup-retry', id: 'standup-retry-' + g.id, disabled: busy || Boolean(data.generating), title: 'Read ' + sourceName(data, g.source) + ' again, and nothing else', onclick: () => retryStandup(data.day, g.source) },
+    icon('refresh'), 'Try again');
+}
+
+async function retryStandup(day, source) {
+  if (await busyAct('/api/standup/retry', { day, source }, 'standup-retry:' + source)) standupBox().at = null;
 }
 
 // An indeterminate box can only be set as a property, so a part-ticked group says so in both.
