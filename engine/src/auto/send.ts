@@ -1,5 +1,6 @@
 import { isHeld, type Discussion } from '../data/forge.js';
 import {
+  changeUnsent,
   CLAIM_LIFE_MS,
   claimToSend,
   loadAutoMemory,
@@ -9,11 +10,11 @@ import {
   updateAutoMemory,
   updateQueueItem,
 } from '../data/store.js';
-import { isOpen, type AutoPass, type Mr, type QueuedComment } from '../types.js';
+import { isOpen, mrKey, type AutoPass, type Mr, type QueuedComment } from '../types.js';
 import type { AutoConfig } from './config.js';
 import { approvalBlockers, fixedInCode, passBlocking, type ApprovalFacts } from './gates.js';
 import { ineligible, notAsked, replyBlocker, WAITS_ON_AUTHOR, waitsOnAuthor } from './guards.js';
-import { dueItems } from './hold.js';
+import { beingEdited, dueItems } from './hold.js';
 import { dropItem, foundBy, handBack, holdItem, keyOf, supersedePass } from './ledger.js';
 import { HEAD_MOVED } from './passes.js';
 import { atLeast, levelForMr } from './people.js';
@@ -50,6 +51,8 @@ function readiness(item: QueuedComment, mr: Mr | null, me: string, config: AutoC
 
 interface Check {
   why?: string;
+  /** Set when the gates held an approval, so it is asked again once these facts change. */
+  heldOn?: string;
   /** Nothing to hand you either, so it is dropped rather than held. */
   drop?: string;
   thread?: Discussion;
@@ -80,10 +83,47 @@ async function approvalFacts({ mr, pass }: Ready, me: string, ports: AutoPorts):
   };
 }
 
+/** What the gates read off the merge request and the queue; a held approval is asked again only once this changes. */
+function gateFacts(mr: Mr, me: string, pass: string, queue: QueuedComment[]): string {
+  const waiting = queue.filter((c) => c.auto?.pass === pass && c.kind !== 'verdict' && c.status === 'pending' && c.auto.held).length;
+  const yours = [mr.approvedBy.includes(me), mr.reviewStates?.[me] ?? null];
+  return JSON.stringify([mr.sha, mr.pipeline, mr.pipelineId ?? null, mr.unresolvedThreads, mr.notes, mr.draft, mr.mergeStatus, ...yours, waiting]);
+}
+
+/** Read off the listed copy, as the next wake will be, so a single read that differs from the list does not wake it every tick. */
+function heldOnNow(ready: Ready, me: string, ctx: AutoContext): string {
+  const listed = ctx.mrs.find((m) => mrKey(m) === mrKey(ready.mr)) ?? ready.mr;
+  return gateFacts(listed, me, ready.pass.id, loadQueue());
+}
+
 async function verdictCheck(item: QueuedComment, ready: Ready, me: string, ctx: AutoContext, ports: AutoPorts): Promise<Check> {
   if (item.verdict === 'changes') return isHeld(ready.mr) ? { why: 'changes are already requested' } : {};
   const blockers = approvalBlockers(await approvalFacts(ready, me, ports), ctx.config);
-  return blockers.length > 0 ? { why: blockers.join('; ') } : {};
+  return blockers.length > 0 ? { why: blockers.join('; '), heldOn: heldOnNow(ready, me, ctx) } : {};
+}
+
+export const APPROVED_BY_HAND = 'you approved it yourself';
+
+function wakePatch(c: QueuedComment, heldOn: string, approved: boolean): Partial<QueuedComment> | null {
+  if (!c.auto?.held || c.auto.heldOn !== heldOn) return null;
+  return approved ? { status: 'discarded', auto: { ...c.auto, superseded: APPROVED_BY_HAND } } : { auto: { ...c.auto, held: undefined } };
+}
+
+/**
+ * A pipeline that goes green or threads the author resolves clear a gate by themselves, so an approval held on them
+ * goes back in line once its merge request moves on, and every gate is asked again before it is sent.
+ */
+function wakeHeld(ctx: AutoContext, ports: AutoPorts): void {
+  const queue = loadQueue();
+  for (const item of queue) {
+    const heldOn = item.auto?.held ? item.auto.heldOn : undefined;
+    if (!heldOn || item.status !== 'pending' || item.kind !== 'verdict' || item.verdict !== 'approve') continue;
+    if (ctx.isEditing?.(item.id) || beingEdited(item, ports.now())) continue;
+    const mr = ctx.mrs.find((m) => mrKey(m) === keyOf(item));
+    const me = mr && meOn(ctx, mr);
+    if (!mr || !me || !item.auto || gateFacts(mr, me, item.auto.pass, queue) === heldOn) continue;
+    changeUnsent(item.id, (c) => wakePatch(c, heldOn, mr.approvedBy.includes(me)));
+  }
 }
 
 function kindCheck(item: QueuedComment, ready: Ready, me: string, ctx: AutoContext, ports: AutoPorts): Promise<Check> {
@@ -109,9 +149,10 @@ async function afterSend(item: QueuedComment, mr: Mr, thread: Discussion | undef
   }
 }
 
-function hold(item: QueuedComment, why: string, report: SendReport): void {
-  holdItem(item, why);
-  report.held += 1;
+/** One woken and held again was already handed to you, so it is not counted twice. */
+function hold(item: QueuedComment, why: string, report: SendReport, heldOn?: string): void {
+  holdItem(item, why, heldOn);
+  if (!item.auto?.heldOn) report.held += 1;
 }
 
 function dropPassOf(item: QueuedComment, ctx: AutoContext): void {
@@ -131,7 +172,7 @@ async function sendClaimed(item: QueuedComment, mr: Mr | null, me: string, ctx: 
     releaseClaim(item.id, claimer(ctx));
     return dropItem(item, check.drop);
   }
-  if (check.why) return hold(item, check.why, report);
+  if (check.why) return hold(item, check.why, report, check.heldOn);
   const outcome = await ports.post(item, { automatic: true, footer: ctx.config.footer, claimedBy: claimer(ctx) });
   if (!outcome.ok) return hold(item, `sending failed: ${outcome.error ?? 'no reason given'}`, report);
   report.sent += 1;
@@ -184,6 +225,7 @@ export async function sendDue(ctx: AutoContext, ports: AutoPorts): Promise<SendR
   const report: SendReport = { sent: 0, held: 0 };
   if (!ctx.me && !ctx.accounts?.gitlab && !ctx.accounts?.github) return report;
   handBackClaims(ctx, ports, report);
+  wakeHeld(ctx, ports);
   for (const group of byMr(dueItems(loadQueue(), ports.now()))) {
     if (ports.paused()) break;
     const me = group[0] && meOn(ctx, group[0]);

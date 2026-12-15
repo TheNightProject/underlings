@@ -328,6 +328,12 @@ is drafted while a thread of yours stands or you have requested changes. A threa
 a NAB, a Consider or an FYI asks nothing before merging, so it never holds an approval back; one
 opened as anything else, or with no label, does.
 
+An approval held back at send time, say because the pipeline is still running or the author has
+not resolved your threads yet, is asked again whenever its MR moves on: a new pipeline status, a
+thread resolved, a new note or a change in merge status. Once every check passes on the head the
+pass reviewed, it goes; until then Held back says what is stopping it now. If you approved by hand
+meanwhile, it is dropped.
+
 **Re-review MRs I reviewed when they change** (Settings, Reviewing) is off on a new install, as it
 starts review agents on its own and spends your Claude usage. On, it turns auto re-review on for
 each MR you review from now on; Watching has **Turn on for all N** for the

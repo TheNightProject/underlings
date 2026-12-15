@@ -53,8 +53,8 @@ export function handBack(key: string, thread: string): void {
   updateAutoMemory(key, (m) => ({ ...m, handedBack: [...new Set([...(m.handedBack ?? []), thread])] }));
 }
 
-export function holdItem(item: QueuedComment, why: string): void {
+export function holdItem(item: QueuedComment, why: string, heldOn?: string): void {
   if (!item.auto) return;
-  updateQueueItem(item.id, { auto: { ...item.auto, held: why } });
+  updateQueueItem(item.id, { auto: { ...item.auto, held: why, heldOn } });
   if (item.kind === 'reply' && item.replyTo) handBack(keyOf(item), item.replyTo);
 }
