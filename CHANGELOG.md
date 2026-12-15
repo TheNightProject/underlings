@@ -2,6 +2,12 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.7.2 (2026-12-15)
+
+### Fixed
+
+- An approval full auto held back, on a running pipeline or threads not yet resolved, is asked again once its MR moves on, so it goes when the pipeline is green and the threads are resolved; one you approved by hand meanwhile is dropped
+
 ## 1.7.1 (2026-12-10)
 
 ### Changed
