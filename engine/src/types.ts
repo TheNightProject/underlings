@@ -173,6 +173,8 @@ export interface AutoMark {
   level: AutoLevel;
   sendAt: string;
   held?: string;
+  /** What the approval gates read when they held it, so it is asked again once the merge request moves on. */
+  heldOn?: string;
   superseded?: string;
   sentAuto?: boolean;
   resolved?: boolean;

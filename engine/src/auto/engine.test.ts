@@ -512,6 +512,87 @@ for (const [name, breakIt, why] of GATES) {
   });
 }
 
+function heldVerdict() {
+  return loadQueue().find((c) => c.kind === 'verdict');
+}
+
+test('an approval held on a running pipeline goes once the pipeline is green', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  fake.world.mrs = [mr({ pipeline: 'RUNNING' })];
+  await afterHold(fake);
+  assert.match(heldVerdict()?.auto?.held ?? '', /pipeline is running/);
+  fake.world.mrs = [mr({ pipeline: 'SUCCESS', pipelineId: 2 })];
+  await autoTick(context(fake.world), fake.ports);
+  assert.deepEqual(verdictsPosted(fake), ['approve']);
+});
+
+test('an approval held on your open threads goes once the author resolves them', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  const yours = thread('t1', [note(ME, 'MINOR: hm', '2026-11-01T00:00:00Z'), note('heidi', 'Done.', '2026-11-03T10:01:00Z')]);
+  fake.world.threads = [yours];
+  fake.world.mrs = [mr({ unresolvedThreads: 1 })];
+  await afterHold(fake);
+  assert.match(heldVerdict()?.auto?.held ?? '', /1 of your threads are unresolved/);
+  fake.world.threads = [{ ...yours, resolved: true }];
+  fake.world.mrs = [mr({ unresolvedThreads: 0 })];
+  await autoTick(context(fake.world), fake.ports);
+  assert.deepEqual(verdictsPosted(fake), ['approve']);
+});
+
+test('a held approval is not asked again until its merge request moves on', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  fake.world.mrs = [mr({ pipeline: 'RUNNING' })];
+  await afterHold(fake);
+  let reads = 0;
+  const read = fake.ports.discussions;
+  fake.ports.discussions = async (m) => {
+    reads += 1;
+    return read(m);
+  };
+  await autoTick(context(fake.world), fake.ports);
+  await autoTick(context(fake.world), fake.ports);
+  assert.equal(reads, 0, 'nothing the gates read has changed');
+  assert.deepEqual(verdictsPosted(fake), []);
+});
+
+test('an approval still blocked when asked again says why now, and is not handed back twice', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  fake.world.mrs = [mr({ pipeline: 'RUNNING' })];
+  await afterHold(fake);
+  fake.world.mrs = [mr({ pipeline: 'FAILED' })];
+  const report = await autoTick(context(fake.world), fake.ports);
+  assert.deepEqual(verdictsPosted(fake), []);
+  assert.equal(heldVerdict()?.status, 'pending');
+  assert.match(heldVerdict()?.auto?.held ?? '', /pipeline is failed/);
+  assert.equal(report.held, 0);
+});
+
+test('a held approval is dropped once you approve by hand', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  fake.world.mrs = [mr({ pipeline: 'RUNNING' })];
+  await afterHold(fake);
+  fake.world.mrs = [mr({ pipeline: 'RUNNING', approvedBy: [ME] })];
+  await autoTick(context(fake.world), fake.ports);
+  assert.deepEqual(verdictsPosted(fake), []);
+  assert.equal(heldVerdict()?.status, 'discarded');
+  assert.equal(heldVerdict()?.auto?.superseded, 'you approved it yourself');
+});
+
+test('an approval handed back for anything but a gate is not asked again', async () => {
+  const fake = fakeWorld();
+  await finishedPass(fake);
+  await afterHold(fake, 'heidi:comments');
+  fake.world.mrs = [mr({ notes: 9 })];
+  await autoTick(context(fake.world), fake.ports);
+  assert.deepEqual(verdictsPosted(fake), []);
+  assert.match(heldVerdict()?.auto?.held ?? '', /at comments now/);
+});
+
 test('an approval waits for you while anything from its pass was handed back', async () => {
   const fake = fakeWorld();
   await finishedPass(fake, 'heidi:verdict', Array.from({ length: 9 }, (_, n) => finding('NIT', `nit ${n}`)));
