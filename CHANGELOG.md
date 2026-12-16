@@ -2,6 +2,12 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.8.0 (2026-12-16)
+
+### New
+
+- Open session in an agent's window resumes its own session there as Claude Code's full interface, so slash commands and /mcp work; a working agent is stopped first, and a follow-up sent meanwhile goes once the session ends
+
 ## 1.7.2 (2026-12-15)
 
 ### Fixed
