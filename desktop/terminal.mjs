@@ -11,7 +11,14 @@ const POLL_MS = 100;
 const REPLY = /^\x1b(?:\[[IO]|\[\d+;\d+R|\[[?>=][\d;]*[cnu]|\[\?[\d;]*\$y|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\)$/;
 const CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 
+const AGENT = /^claude:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ENDED = 'Claude Code has ended. Press Enter to start it again.';
+export const AGENT_ENDED = 'The session has ended.';
+
 export const typedByHand = (data) => !REPLY.test(data);
+
+// What a page names to reach an agent's session, and nothing else: anything that is not an agent's handle is null.
+export const agentKey = (key) => (typeof key === 'string' && AGENT.test(key) ? key : null);
 
 // Text from mail or Slack never carries an escape of its own into the prompt, so it cannot end the paste early or press a key.
 export function pasteText(text, bracketed) {
@@ -31,7 +38,7 @@ function newScreen({ cols, rows }) {
   return { term, serializer };
 }
 
-export function createTerminal({ spawn, log = () => {}, onTyped = () => {}, onWake = () => {}, now = Date.now }) {
+export function createTerminal({ spawn, log = () => {}, onTyped = () => {}, onWake = () => {}, ended = ENDED, now = Date.now }) {
   let pty = null;
   let pending = null;
   let size = null;
@@ -76,7 +83,7 @@ export function createTerminal({ spawn, log = () => {}, onTyped = () => {}, onWa
       if (pty !== own) return;
       pty = null;
       log(`Claude Code ended with code ${exitCode}`);
-      show(`\r\n\x1b[2mClaude Code has ended. Press Enter to start it again.\x1b[0m\r\n`);
+      show(`\r\n\x1b[2m${ended}\x1b[0m\r\n`);
     });
   }
 

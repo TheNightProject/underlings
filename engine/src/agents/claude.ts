@@ -7,7 +7,7 @@ import { assertWritableState, loadSettings, UNDER_TEST_RUNNER } from '../data/st
 import { budgetOf } from '../settings.js';
 import { agentLaunch } from '../models.js';
 import { pluginArgs } from '../plugin.js';
-import { AGENT_FILE, appendInput, claudeBinary, EVENTS_FILE, extraArgs, inBackground, launchArgs, launchEnv, markStopped, MASTER_KIND, readAgentFile, readPartial, readRecords, runnerCommand, runnerPid, takeLock, takesArgs, unsent, type AgentFile } from './claudefiles.js';
+import { AGENT_FILE, appendInput, claudeBinary, EVENTS_FILE, extraArgs, inBackground, launchArgs, launchEnv, markStopped, MASTER_KIND, readAgentFile, readPartial, readRecords, runnerCommand, runnerPid, sessionPid, takeLock, takesArgs, unsent, type AgentFile } from './claudefiles.js';
 import { agentState, oneLine, readLog, toolSummary, transcript, type AgentLog, type ClaudeState, type Entry, type Pending } from './claudelog.js';
 import { agentPhase } from './claudephase.js';
 import type { AgentHost, AgentSpec, AgentTerminal, StartedAgent, TerminalRead, WorkspaceAgents } from './host.js';
@@ -29,6 +29,8 @@ interface ClaudeAgent {
   state: ClaudeState;
   since: number;
   alive: boolean;
+  /** Open as Claude Code's full interface in the app, which holds the lock a background run would take. */
+  session: boolean;
 }
 
 const agentsDir = (): string => join(STATE_DIR, 'agents');
@@ -63,7 +65,8 @@ function agentAt(dir: string): ClaudeAgent | null {
   if (!file) return null;
   const log = logOf(dir);
   const alive = runnerPid(dir) !== null;
-  return { handle: CLAUDE_HANDLE + file.id, file, log, alive, ...agentState(log, unsent(dir, log.sent), alive) };
+  const session = sessionPid(dir) !== null;
+  return { handle: CLAUDE_HANDLE + file.id, file, log, alive, session, ...agentState(log, unsent(dir, log.sent), alive) };
 }
 
 function agentFor(handle: string): ClaudeAgent {
@@ -81,7 +84,7 @@ function userMessage(text: string): Record<string, unknown> {
   return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' };
 }
 
-function startRunner(dir: string): void {
+export function startRunner(dir: string): void {
   const { args, cwd } = runnerCommand();
   // A plugin worker's node may be Electron's, which runs a script only when told to act as node.
   const child = spawn(process.execPath, [...args, dir], { cwd, detached: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
@@ -233,7 +236,7 @@ function summary(a: ClaudeAgent) {
   return {
     handle: a.handle, sessionId: id, name, title, cwd, createdAt, kind: kind ?? null, mr: mr ?? null, ticket: ticket ?? null, worktree: worktree ?? null,
     model: model ?? null, effort: effort ?? null, subagentModel: subagentModel ?? null, subagentForce: subagentForce === true, runningModel: a.log.model,
-    state: a.state, since: a.since, lastAt: a.log.lastAt || null, alive: a.alive, said: a.log.said, outcome: a.log.outcome, background: a.alive ? a.log.background : [], turns: a.log.turns,
+    state: a.state, since: a.since, lastAt: a.log.lastAt || null, alive: a.alive, session: a.session, said: a.log.said, outcome: a.log.outcome, background: a.alive ? a.log.background : [], turns: a.log.turns,
     phase: agentPhase(a.log, a.state, a.alive), raisedMr: a.log.raisedMr,
     pending: ask ? { id: ask.id, tool: ask.tool, summary: toolSummary(ask.tool, ask.input), questions: ask.questions ?? null, input: ask.questions ? null : askInput(ask.input) } : null,
   };
@@ -252,6 +255,14 @@ export function agentConversation(handle: string): ClaudeAgentSummary & { entrie
   const shown = master ? MASTER_SHOWN : { entries: ENTRIES_SHOWN, text: TEXT_SHOWN };
   const partial = master && agent.alive ? readPartial(dirOf(handle)) : null;
   return { ...summary(agent), entries: agent.log.entries.slice(-shown.entries).map((e) => clipped(e, shown.text)), partial };
+}
+
+/** Its session in the app's own terminal, through a wrapper that keeps a run from starting in the background meanwhile. */
+export function sessionCommand(handle: string): { file: string; args: string[]; cwd: string; env: Record<string, string> } {
+  const dir = dirOf(handle);
+  const { file } = agentFor(handle);
+  const { args } = runnerCommand('agentsession');
+  return { file: process.execPath, args: [...args, dir], cwd: file.cwd, env: { ELECTRON_RUN_AS_NODE: '1' } };
 }
 
 /** Resumed in a terminal on the model it was started with, as a run already going keeps its model. */

@@ -26,7 +26,7 @@ export { removeWorktree } from './agents/index.js';
 export { agentCommands } from './agentprompts.js';
 export { pluginDir, skillsPlugin } from './plugin.js';
 export { discoverCheckouts } from './checkouts.js';
-export { agentConversation, claudeAgents, replyToAgent, resumeCommand, startClaudeAgent, stopAgent, type AgentReply, type ClaudeAgentSummary } from './agents/claude.js';
+export { agentConversation, claudeAgents, replyToAgent, resumeCommand, sessionCommand, startClaudeAgent, stopAgent, type AgentReply, type ClaudeAgentSummary } from './agents/claude.js';
 export { childEnv, claudeBinary } from './agents/claudefiles.js';
 export { addToQueue, archiveQueue, clearVerdict, expireClosed, loadArchive, loadAutoMemory, loadQueue, loadRuns, loadSettings, loadState, recordRun, recordVerdict, saveRepoCache, saveSettings, type ArchivedComment } from './data/store.js';
 export { setEditing } from './data/store.js';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { bridgeView, createTerminal, pasteText, typedByHand } from './terminal.mjs';
+import { AGENT_ENDED, agentKey, bridgeView, createTerminal, pasteText, typedByHand } from './terminal.mjs';
 
 const SPEC = { file: '/bin/claude', args: ['--session-id', 'abc'], cwd: '/ws-root', env: { PATH: '/usr/bin' }, notice: null };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -230,8 +230,30 @@ test('the preload offers the terminal only to the top frame of the dashboard\'s 
   assert.deepEqual(Object.keys(page.exposed.ccTerminal).sort(), ['attach', 'onData', 'resize', 'write']);
   page.exposed.ccTerminal.attach('80', 24);
   page.exposed.ccTerminal.write(7);
-  assert.deepEqual(page.sent, [['terminal:attach', 80, 24], ['terminal:write', '7']]);
+  page.exposed.ccTerminal.write('/mcp', { toString: () => 'claude:x' });
+  assert.deepEqual(page.sent, [['terminal:attach', 80, 24, null], ['terminal:write', '7', null], ['terminal:write', '/mcp', 'claude:x']], 'a key goes as a string, and none as null');
   assert.deepEqual(load({ href: `${origin}/?t=x`, top: false }).exposed, {}, 'a frame');
   assert.deepEqual(load({ href: 'https://evil.example/' }).exposed, {}, 'another origin');
   assert.deepEqual(load({ href: `${origin}/`, argv: [] }).exposed, {}, 'no origin given');
+});
+
+test('a page reaches an agent\'s session only by that agent\'s handle, and anything else is the Claude panel\'s', () => {
+  const handle = 'claude:00000001-0000-4000-8000-000000000000';
+  assert.equal(agentKey(handle), handle);
+  for (const key of [null, undefined, '', 'claude:', 'claude:../../etc', `${handle}\nmore`, 42, { handle }]) assert.equal(agentKey(key), null, String(key));
+});
+
+test('an agent\'s session that ends says so, and Enter does not start it again', async () => {
+  const { made, spawn } = fakePty();
+  let woken = 0;
+  const terminal = createTerminal({ spawn, ended: AGENT_ENDED, onWake: () => { woken += 1; } });
+  const panel = view();
+  terminal.attach('panel', panel.send, 80, 24);
+  terminal.restart(SPEC);
+  assert.equal(made.length, 1);
+  made[0].exit({ exitCode: 0 });
+  assert.match(visible(panel.text()), /The session has ended\./);
+  assert.doesNotMatch(panel.text(), /Press Enter/);
+  terminal.write('panel', '\r');
+  assert.equal(made.length, 1, 'nothing started it again');
 });

@@ -3,7 +3,7 @@ const TERMINAL_FILES = ['xterm.css', 'xterm.js', 'addon-fit.js', 'addon-web-link
 const TERMINAL_COLOURS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
 const TERMINAL_FONT_PX = 13;
 const TERMINAL_SCROLLBACK = 10000;
-const claudeCode = { term: null, fit: null, screen: null, mounting: null };
+const claudeCode = { term: null, fit: null, screen: null, mounting: null, listening: false };
 
 function terminalWindowOnly() {
   return TERMINAL_WINDOW;
@@ -68,16 +68,24 @@ function claudeCodeTheme() {
 }
 
 // Claude Code reads Esc then Enter as a new line, which is what Shift+Enter is everywhere else in the app.
-function claudeCodeKey(e) {
+function claudeCodeKey(e, key = null) {
   if (e.key !== 'Enter' || !e.shiftKey) return true;
   if (e.type === 'keydown') {
     e.preventDefault();
-    ccTerminal.write('\x1b\r');
+    ccTerminal.write('\x1b\r', key);
   }
   return false;
 }
 
-function claudeCodeTerminal() {
+// One listener for every terminal the page shows: no key is the Claude panel's, an agent's handle is its session.
+function claudeCodeListen() {
+  if (claudeCode.listening) return;
+  claudeCode.listening = true;
+  ccTerminal.onData((data, key) => (key ? slot('agentSessionTerm', key) : claudeCode.term)?.write(data));
+}
+
+// No key is the Claude panel's own; an agent's handle is that agent's session in its window.
+function claudeCodeTerminal(key = null) {
   const term = new Terminal({
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono').trim(), fontSize: TERMINAL_FONT_PX, scrollback: TERMINAL_SCROLLBACK,
     cursorBlink: true, theme: claudeCodeTheme(), linkHandler: { activate: (e, uri) => openOutside(uri) }, allowProposedApi: true,
@@ -86,7 +94,7 @@ function claudeCodeTerminal() {
   // xterm.js gives a cell to the first provider that claims it, so these go in ahead of the plain web links.
   if (refs) term.registerLinkProvider(refs);
   term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openOutside(uri)));
-  term.attachCustomKeyEventHandler(claudeCodeKey);
+  term.attachCustomKeyEventHandler((e) => claudeCodeKey(e, key));
   return term;
 }
 
@@ -102,7 +110,7 @@ function claudeCodeMount(screen) {
   term.loadAddon(fit);
   term.open(screen);
   Object.assign(claudeCode, { term, fit, screen });
-  ccTerminal.onData((data) => term.write(data));
+  claudeCodeListen();
   term.onData((data) => ccTerminal.write(data));
   term.onResize(({ cols, rows }) => ccTerminal.resize(cols, rows));
   new ResizeObserver(claudeCodeFit).observe(screen);

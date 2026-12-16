@@ -24,6 +24,10 @@
 .aw-body .chat .said .md { font-size: 13px; }
 .aw-body .reply { flex: none; }
 .aw-body .reply textarea { min-height: 56px; }
+.aw-body > .aw-term { flex: 1 1 auto; min-height: 320px; overflow: hidden; padding: 6px 4px 4px 10px; border-radius: 10px; background: var(--term-bg); }
+.aw-term .xterm { height: 100%; }
+.aw-session-bar { align-items: center; }
+.aw-session-bar .meta { flex: 1 1 200px; }
 
 @media (max-width: 640px) {
   .awin { height: 88vh !important; border-radius: 14px 14px 0 0; border-width: 1px 0 0; }

@@ -374,7 +374,14 @@ agent** on a message, and a ticket or MR link in Claude Code that has an agent a
 
 **Stop** ends it. **Open in Terminal** runs `claude --resume` on its session in a Terminal window,
 stopping it here first if it is still running, since two processes would both write to one session;
-that is the way into the full Claude Code interface. **Remove** takes two clicks on an agent that is
+that is the way into the full Claude Code interface. In the app, the window also has **Open
+session**, which opens that same session here, in the window, as the full Claude Code interface the
+Claude panel runs: slash commands, `/mcp` to sign in to an MCP server, and the rest. It runs on the
+model, permissions and Claude account the agent runs on; one still working in the background takes
+two clicks, and stops first. While the session is open it holds the agent, so nothing runs it in the
+background: a follow-up sent to it meanwhile waits, and goes once the session ends. **End session**,
+or `/exit`, ends it, and the window shows the conversation again; closing the window leaves it
+running. What was said in the session is in its terminal, not in the conversation. **Remove** takes two clicks on an agent that is
 not running: it removes its git worktree, if it has one, with `git worktree remove` and never
 `--force`, then forgets the agent. A worktree with uncommitted or unpushed work stays, and says why.
 
