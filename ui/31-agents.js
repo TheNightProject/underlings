@@ -166,6 +166,7 @@ function agentActions(a, live, { pinned, open }) {
     alive
       ? guarded(id('terminal'), 'Open in Terminal', 'terminal', 'Stop it here and open it in Terminal?', toTerminal)
       : el('button', { title: 'Open its session in a Terminal window, with the full Claude Code interface', disabled: ui.busy.has(id('terminal')), onclick: toTerminal }, icon('terminal'), 'Open in Terminal'),
+    pinned ? slot('agentSessionButton', a, alive, id('session')) : null,
     alive ? null : guarded(id('remove'), 'Remove', 'trash', a.worktree ? 'Remove ' + a.name + ' and its worktree?' : 'Remove ' + a.name + '?', () => agentAct('agent-remove', { handle: a.handle, expect: { state, since } }, id('remove'))));
 }
 

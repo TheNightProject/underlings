@@ -14,7 +14,7 @@ import { createOverlay } from './overlay.mjs';
 import { createSupervisor } from './supervisor.mjs';
 import { createWorkspaceAdmin } from './workspaceadmin.mjs';
 import { bundleOf, moveFor, moveJob, tidyAfterMove } from './relocate.mjs';
-import { bridgeView, createTerminal } from './terminal.mjs';
+import { AGENT_ENDED, agentKey, bridgeView, createTerminal } from './terminal.mjs';
 import { createViewer } from './viewer.mjs';
 
 const APP_DIR = dirname(fileURLToPath(import.meta.url));
@@ -59,7 +59,9 @@ let trayState = '';
 let quitting = false;
 let startHidden = false;
 // One Claude Code per workspace, each running as that workspace's account; the windows show the one whose page is in front.
+// An agent's session opened in its window is one more, keyed by the workspace and the agent.
 const terminals = new Map();
+const terminalKey = (id, agent) => (agent ? `${id}\n${agent}` : id);
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => reveal());
@@ -157,6 +159,7 @@ function desktopFor(workspace) {
     showOverlay: () => overlay.show(windowUrl('meeting', workspace.id)),
     notify: (banner) => host.ctx.desktop.notify(workspaces.length > 1 ? { ...banner, title: `${workspace.name}: ${banner.title}` } : banner),
     openTerminal: (spec) => openTerminal(workspace, spec),
+    openAgentTerminal: (handle, spec) => openAgentTerminal(workspace, handle, spec),
     restartTerminal: (spec) => restartTerminal(workspace, spec),
     pasteTerminal: (text) => terminalOf(workspace.id).terminal.paste(text),
     onTerminalTyped: (fn) => onTerminalTyped(workspace, fn),
@@ -210,8 +213,11 @@ async function removeWorkspace(body) {
   const answer = await admin.remove(body);
   pages.delete(body.id);
   counts.delete(body.id);
-  terminals.get(body.id)?.terminal.end();
-  terminals.delete(body.id);
+  for (const [key, { terminal }] of terminals) {
+    if (key !== body.id && !key.startsWith(`${body.id}\n`)) continue;
+    terminal.end();
+    terminals.delete(key);
+  }
   const v = views.get(body.id);
   v?.termWin?.destroy();
   v?.win?.destroy();
@@ -379,19 +385,28 @@ function shareClaudeState(id) {
 
 // The pty lives here, not in either view, so hiding or closing one leaves Claude Code running.
 // Loaded when Claude Code first starts, so a native module that will not load leaves the rest of the app working.
-function terminalOf(id) {
-  if (!terminals.has(id)) {
+function terminalOf(id, agent = null) {
+  const key = terminalKey(id, agent);
+  if (!terminals.has(key)) {
     const typed = new Set();
     const workspace = workspaces.find((w) => w.id === id);
     const terminal = createTerminal({
       spawn: (...args) => require('node-pty').spawn(...args),
       log: (text) => (workspace ? logFor(workspace) : host.ctx.log)(text),
       onTyped: () => typed.forEach((fn) => fn()),
-      onWake: () => supervisor.get(id)?.bridge.run('claude'),
+      // An agent's session ends for good: its window goes back to the conversation, and opens it again from there.
+      onWake: agent ? () => {} : () => supervisor.get(id)?.bridge.run('claude'),
+      ...(agent ? { ended: AGENT_ENDED } : {}),
     });
-    terminals.set(id, { terminal, typed });
+    terminals.set(key, { terminal, typed });
   }
-  return terminals.get(id);
+  return terminals.get(key);
+}
+
+// Started when its window attaches, at the size it is drawn; one already running is left as it is.
+function openAgentTerminal(workspace, handle, spec) {
+  const { terminal } = terminalOf(workspace.id, agentKey(handle));
+  if (!terminal.running()) terminal.restart(spec);
 }
 
 function openTerminal(workspace, spec) {
@@ -467,19 +482,29 @@ function senderOf(event) {
   return null;
 }
 
+// Only an agent's session the worker opened is reached by its key; no key is the workspace's own Claude Code.
+function terminalFor(event, key) {
+  const from = senderOf(event);
+  if (!from) return null;
+  const agent = agentKey(key);
+  if (key != null && !agent) return null;
+  if (agent && !terminals.has(terminalKey(from.id, agent))) return null;
+  return { view: from.view, terminal: terminalOf(from.id, agent).terminal };
+}
+
 function listenToTerminal() {
-  const sendTo = (contents) => (data) => !contents.isDestroyed() && contents.send('terminal:data', data);
-  ipcMain.on('terminal:attach', (event, cols, rows) => {
-    const from = senderOf(event);
-    if (from) terminalOf(from.id).terminal.attach(from.view, sendTo(event.sender), cols, rows);
+  const sendTo = (contents, key) => (data) => !contents.isDestroyed() && contents.send('terminal:data', data, agentKey(key));
+  ipcMain.on('terminal:attach', (event, cols, rows, key) => {
+    const to = terminalFor(event, key);
+    to?.terminal.attach(to.view, sendTo(event.sender, key), cols, rows);
   });
-  ipcMain.on('terminal:write', (event, data) => {
-    const from = senderOf(event);
-    if (from) terminalOf(from.id).terminal.write(from.view, data);
+  ipcMain.on('terminal:write', (event, data, key) => {
+    const to = terminalFor(event, key);
+    to?.terminal.write(to.view, data);
   });
-  ipcMain.on('terminal:resize', (event, cols, rows) => {
-    const from = senderOf(event);
-    if (from) terminalOf(from.id).terminal.resize(from.view, cols, rows);
+  ipcMain.on('terminal:resize', (event, cols, rows, key) => {
+    const to = terminalFor(event, key);
+    to?.terminal.resize(to.view, cols, rows);
   });
 }
 

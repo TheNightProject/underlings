@@ -10,6 +10,7 @@ export const AGENT_FILE = 'agent.json';
 export const EVENTS_FILE = 'events.jsonl';
 export const INPUT_FILE = 'input.jsonl';
 const LOCK_FILE = 'runner.lock';
+const SESSION_FILE = 'session.pid';
 
 export interface AgentFile {
   id: string;
@@ -128,6 +129,20 @@ export function releaseLock(dir: string): void {
   if (readText(path).trim() === String(process.pid)) unlinkSync(path);
 }
 
+/** Its session open as Claude Code's full interface, in the app's window, rather than run in the background. */
+export function sessionPid(dir: string): number | null {
+  const pid = Number(readText(join(dir, SESSION_FILE)).trim());
+  return Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : null;
+}
+
+export function markSession(dir: string): void {
+  writeFileSync(join(dir, SESSION_FILE), String(process.pid));
+}
+
+export function clearSession(dir: string): void {
+  if (readText(join(dir, SESSION_FILE)).trim() === String(process.pid)) rmSync(join(dir, SESSION_FILE), { force: true });
+}
+
 const CLAUDE_CANDIDATES = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', join(homedir(), '.local/bin/claude'), join(homedir(), '.claude/local/claude')];
 
 export function claudeBinary(): string {
@@ -157,10 +172,10 @@ export function childEnv(bin: string, env: NodeJS.ProcessEnv = process.env): Nod
 }
 
 /** The built runner sits beside the engine; run from source it needs tsx, found from the source folder. */
-export function runnerCommand(): { args: string[]; cwd: string } {
-  const built = fileURLToPath(new URL('./agentrun.js', import.meta.url));
+export function runnerCommand(entry: 'agentrun' | 'agentsession' = 'agentrun'): { args: string[]; cwd: string } {
+  const built = fileURLToPath(new URL(`./${entry}.js`, import.meta.url));
   if (existsSync(built)) return { args: [built], cwd: dirname(built) };
-  const source = fileURLToPath(new URL('../agentrun.ts', import.meta.url));
+  const source = fileURLToPath(new URL(`../${entry}.ts`, import.meta.url));
   return { args: ['--import', 'tsx', source], cwd: dirname(source) };
 }
 

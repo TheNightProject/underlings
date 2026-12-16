@@ -14,7 +14,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsup src/cli.ts src/engine.ts src/agentrun.ts src/reviewserver.ts --format esm --clean --target node20",
+    "build": "tsup src/cli.ts src/engine.ts src/agentrun.ts src/agentsession.ts src/reviewserver.ts --format esm --clean --target node20",
     "start": "node dist/cli.js",
     "typecheck": "tsc --noEmit",
     "test": "TZ=Europe/London LC_ALL=en_US.UTF-8 tsx --test --test-concurrency=4 \"src/**/*.test.ts\"",

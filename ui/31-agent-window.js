@@ -66,6 +66,7 @@ function agentWinForget() {
   const host = byId('agent-window');
   const had = Boolean(host?.contains(document.activeElement));
   slot('officeLetGo', agentWin.handle);
+  slot('agentSessionLetGo', agentWin.handle);
   Object.assign(agentWin, { handle: null, mark: '' });
   host?.querySelector('.aw-body').replaceChildren();
   return had;
@@ -92,19 +93,22 @@ function renderAgentWindow() {
 function agentWinMark(a) {
   const s = ui.screens.get(a.handle);
   const draft = (ui.drafts.get('agent:' + a.handle) ?? '').trim();
-  return JSON.stringify([a, s?.mark, s?.menu, s?.error, ui.armed, [...ui.busy], Boolean(draft), state.claude?.titles, Math.floor(Date.now() / 60000)]);
+  return JSON.stringify([a, s?.mark, s?.menu, s?.error, ui.armed, [...ui.busy], Boolean(draft), state.claude?.titles, slot('agentSessionShown', a), Math.floor(Date.now() / 60000)]);
 }
 
 function agentWinPaint(host, a) {
   const body = host.querySelector('.aw-body');
   const same = host.dataset.handle === a.handle;
   const kept = [body.scrollTop, body.querySelector('.chat')?.scrollTop ?? 0];
+  // Its session's terminal is moved back in, not drawn again, so you keep typing into it.
+  const typing = Boolean(body.querySelector('.aw-term')?.contains(document.activeElement));
   host.dataset.handle = a.handle;
   host.setAttribute('aria-label', a.name);
   host.querySelector('.aw-title').replaceChildren(
     el('span', { class: 'aw-kind', 'data-kind': a.kind ?? '' }, agentWinKind(a.kind)),
     el('h2', {}, a.name));
   body.replaceChildren(...agentWinBody(a));
+  if (typing) slot('agentSessionFocus', a.handle);
   if (!same) return;
   body.scrollTop = kept[0];
   const chat = body.querySelector('.chat');
@@ -116,7 +120,9 @@ function agentWinKind(kind) {
 }
 
 function agentWinBody(a) {
+  slot('agentSessionSeen', a);
   const text = a.title || firstLine(a.said);
+  const session = slot('agentSessionShown', a) === true;
   return [
     el('div', { class: 'row-head aw-meta' },
       el('span', { class: 'pill ' + agentClass(a) }, slot('agentLabel', a)),
@@ -125,8 +131,9 @@ function agentWinBody(a) {
       slot('modelAgentLine', a),
       el('span', { class: 'meta' }, a.since ? 'since ' + ago(a.since) : '')),
     text && text !== a.name ? el('p', { class: 'aw-said' }, text) : null,
-    slot('agentBackground', a),
-    slot('agentConsole', a, true),
+    ...(session
+      ? [slot('agentSessionBar', a), slot('agentSessionScreen', a)]
+      : [slot('agentBackground', a), slot('agentConsole', a, true)]),
   ].flat().filter(Boolean);
 }
 
