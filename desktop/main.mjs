@@ -531,16 +531,22 @@ function claudeBrowser() {
     safePage: SAFE_PAGE,
     chromeVersion: process.versions.chrome,
     openExternal: (url) => host.ctx.desktop.openExternal(url),
-    saved: (id) => ({ read: () => readSaved(fileFor('browser', id)), write: (value) => writeFileSync(fileFor('browser', id), JSON.stringify(value)) }),
+    saved: (id, kind) => {
+      const file = fileFor(kind === 'panel' ? 'browser-panel' : 'browser', id);
+      return { read: () => readSaved(file), write: (value) => writeFileSync(file, JSON.stringify(value)) };
+    },
     windowOf: claudeWindowOf,
     areaOf: (bounds) => screen.getDisplayMatching(bounds).workArea,
     log: (text) => host?.ctx.log(text),
   });
 }
 
-// Only a Claude Code window's own page drives the browser beside it.
+// Only the dashboard's own page, or a Claude Code window's, drives the browser in that window.
 function claudeWindowOf(event) {
-  for (const [id, v] of views) if (bridgeView(event, { window: live(v.termWin) }, v.page?.origin)) return { id, win: v.termWin };
+  for (const [id, v] of views) {
+    const kind = bridgeView(event, { panel: live(v.win), window: live(v.termWin) }, v.page?.origin);
+    if (kind) return { id, kind, win: kind === 'panel' ? v.win : v.termWin };
+  }
   return null;
 }
 

@@ -106,6 +106,7 @@ function setup({ remembered = {}, bounds } = {}) {
   const ipcMain = new EventEmitter();
   const win = new FakeWindow(bounds);
   const stranger = new FakeWindow();
+  const dashboard = new FakeWindow({ x: 0, y: 25, width: 1400, height: 900 });
   const browser = createBrowser({
     electron: {
       WebContentsView: FakeView,
@@ -120,14 +121,19 @@ function setup({ remembered = {}, bounds } = {}) {
     safePage: SAFE,
     chromeVersion: '152.0.7977.167',
     openExternal: async (url) => out.push(url),
-    saved: (id) => ({ read: () => ({ ...files.get(id) }), write: (value) => files.set(id, value) }),
-    windowOf: (event) => (event.sender === win.webContents ? { id: 'default', win } : null),
+    saved: (id, kind) => ({ read: () => ({ ...files.get(kind === 'panel' ? 'panel' : id) }), write: (value) => files.set(kind === 'panel' ? 'panel' : id, value) }),
+    windowOf: (event) => {
+      if (event.sender === win.webContents) return { id: 'default', kind: 'window', win };
+      if (event.sender === dashboard.webContents) return { id: 'default', kind: 'panel', win: dashboard };
+      return null;
+    },
     areaOf: () => AREA,
     log: (text) => logged.push(text),
   });
   const send = (channel, ...args) => ipcMain.emit(channel, { sender: win.webContents }, ...args);
   const page = () => FakeView.made.at(-1)?.webContents;
-  return { browser, out, logged, sessions, ipcMain, win, stranger, send, page, saved: () => files.get('default'), state: () => win.webContents.lastState() };
+  const fromDashboard = (channel, ...args) => ipcMain.emit(channel, { sender: dashboard.webContents }, ...args);
+  return { browser, out, logged, sessions, ipcMain, win, stranger, dashboard, fromDashboard, files, send, page, saved: () => files.get('default'), state: () => win.webContents.lastState() };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -334,4 +340,19 @@ test('closing the Claude Code window closes the page with it', () => {
   send('browser:go', 'localhost:3000');
   win.emit('closed');
   assert.equal(page().closed, true);
+});
+
+test('the dashboard has a browser of its own, kept apart from the Claude Code window\'s, that never resizes its window', () => {
+  const { dashboard, fromDashboard, send, files, win } = setup();
+  fromDashboard('browser:open');
+  fromDashboard('browser:place', { x: 600, y: 60, width: 700, height: 560 });
+  fromDashboard('browser:go', 'localhost:5173');
+  assert.deepEqual(dashboard.bounds, { x: 0, y: 25, width: 1400, height: 900 });
+  assert.deepEqual(dashboard.children, [FakeView.made[0]]);
+  assert.equal(FakeView.made[0].webPreferences.partition, 'persist:browser-default', 'the same sign-ins as the Claude Code window\'s');
+  assert.deepEqual(files.get('panel'), { open: true, width: PANE.width, url: 'http://localhost:5173/' });
+  assert.equal(dashboard.webContents.lastState().url, 'http://localhost:5173/');
+  send('browser:ready');
+  assert.equal(win.webContents.lastState().open, false, 'the Claude Code window\'s is its own');
+  assert.equal(files.get('default').open, undefined);
 });
