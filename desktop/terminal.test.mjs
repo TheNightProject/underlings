@@ -212,7 +212,7 @@ test('the bridge answers only the dashboard\'s and the Claude Code window\'s own
   assert.equal(bridgeView(from(dashboard), { panel: null, window }, origin), null);
 });
 
-test('the preload offers the terminal only to the top frame of the dashboard\'s origin, and only write, resize, attach and onData', async () => {
+test('the preload offers the terminal and the browser beside it only to the top frame of the dashboard\'s origin, and only what each needs', async () => {
   const source = await readFile(new URL('./terminal-preload.cjs', import.meta.url), 'utf8');
   const origin = 'http://127.0.0.1:47321';
   function load({ href, top = true, argv = [`--cc-origin=${origin}`] }) {
@@ -226,12 +226,21 @@ test('the preload offers the terminal only to the top frame of the dashboard\'s 
     return { exposed, sent };
   }
   const page = load({ href: `${origin}/?t=x` });
-  assert.deepEqual(Object.keys(page.exposed), ['ccTerminal']);
+  assert.deepEqual(Object.keys(page.exposed), ['ccTerminal', 'ccBrowser']);
   assert.deepEqual(Object.keys(page.exposed.ccTerminal).sort(), ['attach', 'onData', 'resize', 'write']);
   page.exposed.ccTerminal.attach('80', 24);
   page.exposed.ccTerminal.write(7);
   page.exposed.ccTerminal.write('/mcp', { toString: () => 'claude:x' });
   assert.deepEqual(page.sent, [['terminal:attach', 80, 24, null], ['terminal:write', '7', null], ['terminal:write', '/mcp', 'claude:x']], 'a key goes as a string, and none as null');
+  assert.deepEqual(Object.keys(page.exposed.ccBrowser).sort(), ['close', 'go', 'onState', 'open', 'place', 'run', 'width']);
+  page.sent.length = 0;
+  const { ccBrowser } = page.exposed;
+  ccBrowser.go({ toString: () => 'localhost:3000' });
+  ccBrowser.place({ x: '10', y: 40, width: 500, height: 600, extra: 'dropped' });
+  ccBrowser.place(null);
+  ccBrowser.width('480');
+  ccBrowser.onState(() => {});
+  assert.deepEqual(JSON.parse(JSON.stringify(page.sent)), [['browser:go', 'localhost:3000'], ['browser:place', { x: 10, y: 40, width: 500, height: 600 }], ['browser:place', null], ['browser:width', 480], ['browser:ready']], 'the bounds are four numbers, made in the page\'s realm');
   assert.deepEqual(load({ href: `${origin}/?t=x`, top: false }).exposed, {}, 'a frame');
   assert.deepEqual(load({ href: 'https://evil.example/' }).exposed, {}, 'another origin');
   assert.deepEqual(load({ href: `${origin}/`, argv: [] }).exposed, {}, 'no origin given');

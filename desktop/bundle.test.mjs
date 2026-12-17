@@ -56,7 +56,7 @@ test('the app packs every file its main process loads, the preloads and the page
   const local = [...main.matchAll(/from '\.\/([\w.-]+)'/g), ...main.matchAll(/join\(APP_DIR, '([\w.-]+)'\)/g)].map((m) => m[1]);
   const pages = await Promise.all(local.filter((file) => file.endsWith('.html')).map((file) => readFile(join(DESKTOP, file), 'utf8')));
   const loaded = pages.flatMap((html) => [...html.matchAll(/<script src="([\w.-]+)"/g)].map((m) => m[1]));
-  for (const file of ['terminal.mjs', 'terminal-preload.cjs', 'viewer.mjs', 'viewer.html', 'viewer-preload.cjs']) assert.ok(local.includes(file), file);
+  for (const file of ['terminal.mjs', 'terminal-preload.cjs', 'browser.mjs', 'viewer.mjs', 'viewer.html', 'viewer-preload.cjs']) assert.ok(local.includes(file), file);
   assert.deepEqual(loaded, ['viewer.js']);
   for (const file of [...local, ...loaded]) assert.ok(build.files.includes(file), `${file} is packed`);
 });

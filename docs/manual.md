@@ -688,6 +688,17 @@ to, Ctrl+Option+Cmd+C, and its Needs you card and banners all open it.
   line, in a table cell too, is still one link, and a table's borders never are. `!898` counts only
   when one open MR has that number. In the Claude Code window a click brings the dashboard forward
   and opens it there.
+- **A browser beside it.** The globe in the Claude Code window pins a browser to its right, for
+  what you are working on: a dev server, a preview, an MR. The window widens to make room, as far
+  as the screen allows, and narrows back when you unpin it unless you have since moved or sized it.
+  Drag the divider to size it. Its address bar takes a link, a host (`localhost:3000`, `shop.test`
+  and other local hosts over plain http, anything else over https) or a search; ⌘L reaches it.
+  While it is pinned, a web link you click in Claude Code opens there instead of your browser, and
+  a page that does not load says why, such as nothing answering on that port, with Try again. It
+  stays pinned, at its width and on its page, across restarts. Each workspace's has its own
+  sign-ins, apart from the dashboard's and the artifact window's. A link that opens a tab opens in
+  it, a popup such as a sign-in opens over the window, a download goes to your browser, and nothing
+  but http and https opens in it at all.
 - **Banners.** Its settings run `lib/claudehook.mjs` on Claude Code's `Notification`, `Stop` and
   `UserPromptSubmit` hooks. A notification becomes a banner and a Needs you card, "Claude needs
   you" with Claude's own words and nothing else, and a click on either opens the panel. The card
@@ -1280,6 +1291,12 @@ the same page with a preload that gives it only write, resize, attach and onData
 terminal, and only in their own top frame on the dashboard's origin, so a page they frame, such as
 an artifact preview, gets nothing; the main process takes those messages only from that frame, and
 only from the view that has the terminal.
+
+The browser beside Claude Code is a sandboxed view with no preload, in a persistent partition of
+its own for each workspace, which is given only clipboard writes and full screen. It shows only
+http and https: anything else it is sent to stays out, and a download goes to your browser. The
+same preload gives the Claude Code window's page its open, close, place, go, run and width, which
+the main process takes only from the top frame of a Claude Code window on the dashboard's origin.
 
 ## Reloading
 
