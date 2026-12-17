@@ -12,14 +12,15 @@ if (origin && window.top === window && location.origin === origin) {
     attach: (cols, rows, key) => ipcRenderer.send('terminal:attach', Number(cols), Number(rows), key == null ? null : String(key)),
     onData: (listener) => ipcRenderer.on('terminal:data', (_event, data, key) => listener(data, key ?? null)),
   });
-  // The browser beside Claude Code, which only its own window's page drives.
+  // The app's browser, which only its own window's page drives: the Claude Code window's one goes by no key, the dashboard's tabs by theirs.
   const rect = (r) => (r ? { x: Number(r.x), y: Number(r.y), width: Number(r.width), height: Number(r.height) } : null);
+  const tab = (key) => (key == null ? undefined : String(key));
   contextBridge.exposeInMainWorld('ccBrowser', {
-    open: () => ipcRenderer.send('browser:open'),
-    close: () => ipcRenderer.send('browser:close'),
-    place: (r) => ipcRenderer.send('browser:place', rect(r)),
-    go: (text) => ipcRenderer.send('browser:go', String(text)),
-    run: (verb) => ipcRenderer.send('browser:run', String(verb)),
+    open: (key) => ipcRenderer.send('browser:open', tab(key)),
+    close: (key) => ipcRenderer.send('browser:close', tab(key)),
+    place: (r, key) => ipcRenderer.send('browser:place', rect(r), tab(key)),
+    go: (text, key) => ipcRenderer.send('browser:go', String(text), tab(key)),
+    run: (verb, key) => ipcRenderer.send('browser:run', String(verb), tab(key)),
     width: (px) => ipcRenderer.send('browser:width', Number(px)),
     onState: (listener) => {
       ipcRenderer.on('browser:state', (_event, state) => listener(state));

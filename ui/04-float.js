@@ -23,10 +23,10 @@ function floatSave(key, value) {
   } catch {}
 }
 
-// A browser pinned to the right keeps the window's right edge, so the panels stay clear of it.
+// Columns docked at the right keep the window's right edge, so the panels stay clear of them.
 function floatFit(box, place, { min, size }) {
   if (!box) return;
-  const vw = (window.innerWidth || 1400) - (slot('browserReserved') || 0);
+  const vw = (window.innerWidth || 1400) - (slot('dockReserved', 'right') || 0);
   const vh = window.innerHeight || 900;
   const w = floatClamp(Number(place.w) || size.w, min.w, Math.max(min.w, vw - 2 * FLOAT_EDGE));
   const h = floatClamp(Number(place.h) || size.h, min.h, Math.max(min.h, vh - 2 * FLOAT_EDGE));

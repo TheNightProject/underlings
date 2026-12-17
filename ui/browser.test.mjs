@@ -219,98 +219,254 @@ function dashboard({ storage = keep() } = {}) {
 }
 
 
-test('Browser sits under Ask Claude in the rail, with B, and opens a panel of its own that Esc closes', async () => {
+const tab = (key, extra = {}) => ({ key, url: null, title: '', loading: false, canGoBack: false, canGoForward: false, error: null, opener: null, ...extra });
+const tabs = (...list) => ({ tabs: list });
+const opened = (sent) => sent.filter(([verb]) => verb === 'open').map(([, key]) => key);
+const group = (page, i = 0) => page.$$('.dgroup')[i];
+const tabNames = (node) => node.querySelectorAll('.dg-tab').map((t) => t.querySelector('.dg-name').textContent);
+const selected = (node) => node.querySelectorAll('.dg-tab').map((t) => t.getAttribute('aria-selected') === 'true');
+const toolIn = (node, title) => node.querySelectorAll('.dg-tools button').find((b) => b.getAttribute('title') === title);
+const at = (node, rect) => { node.getBoundingClientRect = () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height }); };
+const kept = (storage) => JSON.parse(storage.kept.get('cc.dock'));
+
+// A press on a tab, a drag across the window, and the let go.
+function drag(page, node, from, to) {
+  page.fire(node, 'pointerdown', { clientX: from.x, clientY: from.y });
+  const atWindow = (type, point) => page.window.fire({ type, clientX: point.x, clientY: point.y }, false);
+  atWindow('pointermove', { x: from.x + 10, y: from.y + 10 });
+  atWindow('pointermove', to);
+  atWindow('pointerup', to);
+}
+
+// A floating browser with the one tab the rail opened, as the app tells it back.
+async function oneTab(options) {
+  const page = await dashboard(options);
+  page.tell(tabs());
+  page.$('#open-browser').click();
+  const [key] = opened(page.sent());
+  page.tell(tabs(tab(key)));
+  return { page, key };
+}
+
+test('Browser sits under Ask Claude in the rail, with B, and opens a floating tab to type into; Esc puts it away and B brings it back as it was', async () => {
   const page = await dashboard();
   const rail = page.$('#open-browser');
   const order = rail.parentNode.childNodes.filter((n) => n.nodeType === 1).map((n) => n.getAttribute('id'));
   assert.deepEqual(order.slice(order.indexOf('ask-claude'), order.indexOf('ask-claude') + 2), ['ask-claude', 'open-browser'], 'just under Ask Claude');
-  assert.match(rail.textContent, /Browser/);
   assert.equal(rail.querySelector('kbd').textContent, 'B');
-  page.tell(closed());
+  page.tell(tabs());
   page.sent();
-  rail.click();
-  assert.deepEqual(page.sent(), [['open']]);
-  page.at(RECT);
-  page.tell(pinned());
-  const panel = page.$('#browser-panel');
-  assert.equal(panel.hidden, false);
-  assert.equal(rail.getAttribute('aria-pressed'), 'true');
-  assert.equal(page.document.activeElement === page.$('#browser-panel .bw-address'), true, 'with nothing loaded, you type where to go');
-  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]]);
-  assert.equal(page.$('#browser-panel button[title="Unpin the browser"]') === null, true, 'its own Close is in its header');
-  page.$('#browser-panel .bp-head button[title="Close"]').click();
-  assert.deepEqual(page.sent(), [['close']]);
-  page.tell(closed());
-  assert.equal(panel.hidden, true);
   page.fire(page.document.body, 'keydown', { key: 'B', shiftKey: true });
-  assert.deepEqual(page.sent(), [['open']], 'B opens it too');
-  page.tell(pinned({ url: LOCAL }));
-  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]], 'open again, where it was');
-  page.$('#browser-panel').focus();
-  page.fire(page.$('#browser-panel'), 'keydown', { key: 'Escape' });
-  assert.deepEqual(page.sent(), [['close']]);
+  const [key] = opened(page.sent());
+  assert.match(key, /^b[a-z0-9]+$/);
+  page.tell(tabs(tab(key)));
+  const g = group(page);
+  assert.equal(g.hidden, false);
+  assert.ok(g.classList.contains('float'));
+  assert.deepEqual(tabNames(g), ['New tab']);
+  assert.equal(rail.getAttribute('aria-pressed'), 'true');
+  assert.equal(page.document.activeElement === g.querySelector('.bw-address'), true, 'with nothing loaded, you type where to go');
+  page.sent();
+  at(g.querySelector('.bw-body'), { left: 600, top: 60, width: 700, height: 560 });
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [['place', { x: 600, y: 60, width: 700, height: 560 }, key]]);
+  page.tell(tabs(tab(key, { url: LOCAL, title: 'Orders' })));
+  assert.deepEqual(tabNames(g), ['Orders']);
+  page.fire(g.querySelector('.bw-address'), 'keydown', { key: 'Escape' });
+  g.focus();
+  page.fire(g, 'keydown', { key: 'Escape' });
+  assert.equal(g.hidden, true);
+  assert.equal(rail.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(page.sent(), [['place', null, key]], 'put away, not closed');
+  rail.click();
+  assert.equal(g.hidden, false);
+  assert.deepEqual(page.sent(), [['place', { x: 600, y: 60, width: 700, height: 560 }, key]]);
   assert.deepEqual(page.errors, []);
 });
 
-test('it hides while anything is in front of it, and shows again once nothing is', async () => {
-  const page = await dashboard();
-  page.at(RECT);
-  let front = null;
-  page.document.elementFromPoint = (x, y) => (front && x > 1200 && y > 500 ? front : page.body());
-  page.tell(pinned({ url: LOCAL }));
-  page.sent();
-  front = page.$('#ask-claude');
-  page.run('browserPlace()');
-  assert.deepEqual(page.sent(), [['place', null]], 'a corner is covered');
-  page.run('browserPlace()');
-  assert.deepEqual(page.sent(), [], 'and it says so once');
-  front = null;
-  page.run('browserPlace()');
-  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]]);
-  page.$('#browser-panel').classList.add('moving');
-  page.run('browserPlace()');
-  assert.deepEqual(page.sent(), [['place', null]], 'and while it is moved');
+test('+ opens another tab beside it, shown; a press picks a tab; × closes one; ⌘T opens a tab beside the one in use', async () => {
+  const { page, key } = await oneTab();
+  const g = group(page);
+  g.querySelector('.dg-new').click();
+  const [second] = opened(page.sent());
+  assert.notEqual(second, key);
+  page.tell(tabs(tab(key, { title: 'Orders', url: LOCAL }), tab(second)));
+  assert.deepEqual(tabNames(g), ['Orders', 'New tab']);
+  assert.deepEqual(selected(g), [false, true]);
+  const panes = g.querySelectorAll('.bw');
+  assert.deepEqual(panes.map((p) => p.hidden), [true, false], 'one tab shows at a time');
+  const first = g.querySelectorAll('.dg-tab')[0];
+  page.fire(first, 'pointerdown', { clientX: 10, clientY: 10 });
+  page.window.fire({ type: 'pointerup', clientX: 10, clientY: 10 }, false);
+  assert.deepEqual(selected(g), [true, false]);
+  page.fire(page.document.body, 'keydown', { key: 't', metaKey: true });
+  const [third] = opened(page.sent());
+  page.tell(tabs(tab(key, { title: 'Orders', url: LOCAL }), tab(third), tab(second)));
+  assert.deepEqual(selected(g), [false, true, false], 'beside the one in use');
+  g.querySelectorAll('.dg-tab')[0].querySelector('.dg-x').click();
+  assert.deepEqual(page.sent().filter(([verb]) => verb === 'close'), [['close', key]]);
+  page.tell(tabs(tab(third), tab(second)));
+  assert.deepEqual(tabNames(g), ['New tab', 'New tab']);
+  page.tell(tabs());
+  assert.equal(page.$$('.dgroup').length, 0, 'the last tab closed, its group goes');
 });
 
-test('pinned to the right it takes the full height of the window\'s right edge, the dashboard and the Claude panel keep clear of it, and it comes back pinned', async () => {
+test('docked at the right it is a column the dashboard and the floating panels keep clear of, and it comes back docked', async () => {
   const storage = keep();
-  const page = await dashboard({ storage });
+  const { page, key } = await oneTab({ storage });
   page.window.innerWidth = 1600;
   page.window.innerHeight = 900;
-  page.tell(pinned({ url: LOCAL }));
-  const panel = page.$('#browser-panel');
-  const pin = page.$('#browser-pin');
-  assert.equal(pin.getAttribute('title'), 'Pin to the right');
-  pin.click();
-  assert.equal(panel.classList.contains('pinned'), true);
-  assert.deepEqual([panel.style.left, panel.style.top, panel.style.width, panel.style.height], ['840px', '0px', '760px', '900px']);
-  assert.ok(page.document.body.classList.contains('browser-pinned'));
-  assert.equal(page.run('browserReserved()'), 760);
-  assert.equal(pin.getAttribute('title'), 'Unpin it from the right');
-  assert.equal(pin.getAttribute('aria-pressed'), 'true');
-  assert.equal(JSON.parse(storage.kept.get('cc.browser.panel')).pinned, true, 'kept for next time');
+  toolIn(group(page), 'Dock it at the right').click();
+  const g = group(page);
+  assert.equal(g.parentNode.getAttribute('id'), 'dock-right');
+  assert.ok(g.classList.contains('dcol') && !g.classList.contains('float'));
+  assert.equal(g.style.width, '520px');
+  assert.ok(page.document.body.classList.contains('dock-right'));
+  assert.equal(page.run('dockReserved("right")'), 520);
+  assert.equal(kept(storage).groups[0].at, 'right');
   page.run('openClaudePanel(true)');
   const claude = page.$('#claude-panel');
-  assert.ok(parseFloat(claude.style.left) + parseFloat(claude.style.width) <= 840, 'the Claude panel stays to its left');
-  pin.click();
-  assert.equal(panel.classList.contains('pinned'), false);
-  assert.equal(page.document.body.classList.contains('browser-pinned'), false);
-  assert.equal(page.run('browserReserved()'), 0);
+  assert.ok(parseFloat(claude.style.left) + parseFloat(claude.style.width) <= 1080, 'the Claude panel stays to its left');
+  toolIn(g, 'Float it over the dashboard').click();
+  assert.ok(group(page).classList.contains('float'));
+  assert.equal(page.run('dockReserved("right")'), 0);
+  toolIn(group(page), 'Dock it at the left, beside the side bar').click();
+  assert.equal(group(page).parentNode.getAttribute('id'), 'dock-left');
+  const again = await dashboard({ storage });
+  again.tell(tabs(tab(key, { url: LOCAL })));
+  assert.equal(group(again).parentNode.getAttribute('id'), 'dock-left', 'as it was left');
 });
 
-test('while it is open, a web link clicked in Claude Code in the panel opens in it, brought in front', async () => {
+test('Claude docks as a column of its own, and three columns side by side: tabs dragged to an edge, a column\'s side, or another group\'s tabs', async () => {
+  const storage = keep();
+  const { page, key } = await oneTab({ storage });
+  page.window.innerWidth = 1600;
+  page.window.innerHeight = 900;
+  page.run('openClaudePanel(true)');
+  const claude = page.$('#claude-panel');
+  claude.querySelectorAll('.cp-tools button').find((b) => b.getAttribute('title') === 'Dock it at the left, beside the side bar').click();
+  const left = page.$('#dock-left .dgroup');
+  assert.ok(left.querySelector('.dg-body').contains(claude), 'the Claude panel is the column\'s tab');
+  assert.deepEqual(tabNames(left), ['Claude Code']);
+  assert.ok(claude.classList.contains('docked') && !claude.classList.contains('float'));
+  assert.equal(page.run('claudeHasFocus(byId("claude-panel"))'), false, 'Esc leaves it be');
+  assert.ok(claude.querySelectorAll('.cp-tools button').some((b) => b.getAttribute('title') === 'Float it over the dashboard'), 'docked, its header floats it');
+  assert.equal(claude.querySelectorAll('.cp-tools button').some((b) => /^Dock it/.test(b.getAttribute('title'))), false);
+  const floating = page.$$('.dgroup.float')[0];
+  drag(page, floating.querySelector('.dg-tab'), { x: 700, y: 80 }, { x: 1590, y: 400 });
+  const right = page.$('#dock-right .dgroup');
+  assert.deepEqual(tabNames(right), ['New tab'], 'let go at the right edge, it is a column there');
+  assert.equal(page.$$('.dgroup.float').length, 0);
+  right.querySelector('.dg-new').click();
+  const [second] = opened(page.sent());
+  page.tell(tabs(tab(key), tab(second, { title: 'Docs' })));
+  at(right, { left: 1080, top: 0, width: 520, height: 900 });
+  at(right.querySelector('.dg-head'), { left: 1080, top: 0, width: 520, height: 38 });
+  drag(page, right.querySelectorAll('.dg-tab')[1], { x: 1200, y: 20 }, { x: 1100, y: 400 });
+  const columns = page.$$('#dock-right .dgroup');
+  assert.deepEqual(columns.map(tabNames), [['Docs'], ['New tab']], 'let go on a column\'s left side, it is a column to its left');
+  assert.equal(page.$$('.dgroup.dcol').length, 3);
+  assert.deepEqual(page.$$('.dgroup.dcol').map((c) => c.style.width), ['310px', '310px', '310px'], 'narrower, so the dashboard keeps room');
+  assert.equal(page.run('dockReserved("left")') + page.run('dockReserved("right")'), 930);
+  at(columns[1], { left: 1290, top: 0, width: 310, height: 900 });
+  at(columns[1].querySelector('.dg-head'), { left: 1290, top: 0, width: 310, height: 38 });
+  drag(page, left.querySelector('.dg-tab'), { x: 300, y: 20 }, { x: 1400, y: 20 });
+  assert.deepEqual(page.$$('#dock-right .dgroup').map(tabNames), [['Docs'], ['New tab', 'Claude Code']], 'let go on its tabs, it joins them');
+  assert.equal(page.$('#dock-left .dgroup'), null);
+  assert.ok(page.$$('#dock-right .dgroup')[1].querySelector('.dg-body').contains(claude));
+  assert.deepEqual(kept(storage).groups.map((g) => [g.at, g.tabs.length]), [['right', 1], ['right', 2]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Claude closed while docked opens where it was; dragged out onto the dashboard it floats again', async () => {
   const page = await dashboard();
-  page.tell(pinned());
+  page.tell(tabs());
+  page.run('openClaudePanel(true)');
+  page.run('dockClaude("left")');
+  page.run('closeClaudePanel()');
+  assert.equal(page.$('#dock-left .dgroup'), null);
+  assert.equal(page.$('#claude-panel').hidden, true);
+  page.run('askClaude()');
+  const left = page.$('#dock-left .dgroup');
+  assert.ok(left.querySelector('.dg-body').contains(page.$('#claude-panel')), 'back in its column');
+  assert.equal(page.$('#claude-panel').hidden, false);
+  drag(page, left.querySelector('.dg-tab'), { x: 300, y: 20 }, { x: 1000, y: 300 });
+  const claude = page.$('#claude-panel');
+  assert.equal(claude.parentNode === page.document.body, true);
+  assert.ok(claude.classList.contains('float') && !claude.classList.contains('docked'));
+  assert.equal(page.$$('.dgroup').length, 0);
+  page.run('closeClaudePanel()');
+  page.run('askClaude()');
+  assert.equal(page.$('#claude-panel').parentNode === page.document.body, true, 'floated, it opens floating');
+});
+
+test('each page hides while anything is in front of it, while it is not its group\'s tab, and while a tab is dragged', async () => {
+  const { page, key } = await oneTab();
+  const g = group(page);
+  const body = g.querySelector('.bw-body');
+  at(body, { left: 600, top: 60, width: 700, height: 560 });
+  let front = null;
+  page.document.elementFromPoint = (x, y) => (front && x > 1200 && y > 500 ? front : body);
+  page.tell(tabs(tab(key, { url: LOCAL })));
   page.sent();
+  front = page.$('#ask-claude');
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [['place', null, key]], 'a corner is covered');
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [], 'and it says so once');
+  front = null;
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [['place', { x: 600, y: 60, width: 700, height: 560 }, key]]);
+  page.fire(g.querySelector('.dg-tab'), 'pointerdown', { clientX: 700, clientY: 80 });
+  page.window.fire({ type: 'pointermove', clientX: 760, clientY: 120 }, false);
+  assert.deepEqual(page.sent(), [['place', null, key]], 'hidden while a tab is dragged');
+  assert.ok(page.$('.dock-ghost'));
+  page.window.fire({ type: 'pointerup', clientX: 700, clientY: 90 }, false);
+  assert.equal(page.$('.dock-ghost'), null);
+  g.querySelector('.dg-new').click();
+  assert.deepEqual(page.sent().filter(([verb, , k]) => verb === 'place' && k === key).at(-1), ['place', null, key], 'not its group\'s tab, it is hidden');
+});
+
+test('a web link clicked in Claude Code opens in the browser tab last used, brought into view; with the browsers put away it goes to your browser', async () => {
+  const { page, key } = await oneTab();
   page.run('openClaudePanel(true)');
   await page.settle(20);
   const term = page.kit.terms.at(-1);
+  page.sent();
   term.follow({}, 'http://localhost:3000/orders');
-  assert.deepEqual(page.sent().filter(([verb]) => verb === 'go'), [['go', 'http://localhost:3000/orders']]);
-  assert.equal(page.$('#browser-panel').classList.contains('float-back'), false, 'in front');
+  assert.deepEqual(page.sent().filter(([verb]) => verb === 'go'), [['go', 'http://localhost:3000/orders', key]]);
+  assert.equal(group(page).classList.contains('float-back'), false, 'in front');
   assert.equal(page.$('#claude-panel').classList.contains('float-back'), true);
-  page.tell(closed());
+  page.run('dockHideBrowsers()');
   term.follow({}, 'http://localhost:3000/orders');
   await page.settle(10);
-  assert.deepEqual(page.posts.filter(([path]) => path === '/api/open'), [['/api/open', { url: 'http://localhost:3000/orders' }]], 'closed, it goes to your browser as before');
+  assert.deepEqual(page.posts.filter(([path]) => path === '/api/open'), [['/api/open', { url: 'http://localhost:3000/orders' }]]);
+});
+
+test('a page\'s link to a new tab opens beside it in its group, shown', async () => {
+  const { page, key } = await oneTab();
+  page.run('dockMoveGroup(dock.groups[0].id, { kind: "column", at: "right", index: 0 })');
+  group(page).querySelector('.dg-new').click();
+  const [other] = opened(page.sent());
+  page.tell(tabs(tab(key, { title: 'Orders' }), tab(other, { title: 'Other' })));
+  page.run(`dockPick(${JSON.stringify(key)})`);
+  page.tell(tabs(tab(key, { title: 'Orders' }), tab(other, { title: 'Other' }), tab('t1', { title: 'Docs', opener: key })));
+  assert.deepEqual(tabNames(group(page)), ['Orders', 'Docs', 'Other']);
+  assert.deepEqual(selected(group(page)), [false, true, false]);
+});
+
+test('the browser an older version kept, floating or pinned to the right, comes back as it was', async () => {
+  const pinnedBefore = keep();
+  pinnedBefore.setItem('cc.browser.panel', JSON.stringify({ pinned: true, w: 640 }));
+  const page = await dashboard({ storage: pinnedBefore });
+  page.window.innerWidth = 1800;
+  page.tell(tabs(tab('b0', { url: LOCAL })));
+  assert.equal(group(page).parentNode.getAttribute('id'), 'dock-right');
+  assert.equal(group(page).style.width, '640px');
+  const floatedBefore = keep();
+  floatedBefore.setItem('cc.browser.panel', JSON.stringify({ x: 100, y: 120, w: 700, h: 500 }));
+  const floated = await dashboard({ storage: floatedBefore });
+  floated.tell(tabs(tab('b0', { url: LOCAL })));
+  assert.ok(group(floated).classList.contains('float'));
+  assert.deepEqual([group(floated).style.left, group(floated).style.top], ['100px', '120px']);
 });

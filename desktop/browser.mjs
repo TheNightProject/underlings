@@ -1,12 +1,16 @@
 import { chromeUserAgent } from './viewer.mjs';
 
-// A browser for what you are working on, a dev server, a preview or an MR: on the dashboard, or pinned to the right of Claude Code in its window.
+// A browser for what you are working on, a dev server, a preview or an MR: tabs on the dashboard, or one pinned to the right of Claude Code in its window.
 export const PANE = { width: 560, min: 320, max: 2400 };
 export const SEARCH = 'https://www.google.com/search?q=';
 const POPUP = { width: 520, height: 700 };
 const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|[^/:?#\s]+\.(localhost|test))(:\d+)?([/?#]|$)/i;
 const ABORTED = -3;
+const TABS = 24;
+const KEY = /^[\w-]{1,40}$/;
+const BESIDE = 'beside';
+const keyed = (key) => typeof key === 'string' && KEY.test(key);
 const SAYS = {
   ERR_CONNECTION_REFUSED: (host) => `Nothing answered at ${host}. Is it running?`,
   ERR_NAME_NOT_RESOLVED: (host) => `There is no site at ${host}.`,
@@ -54,138 +58,197 @@ export function failure(url, code, description) {
 
 export function createBrowser({ electron, safePage, chromeVersion, openExternal, saved, windowOf, areaOf, log = () => {} }) {
   const { WebContentsView, session, ipcMain } = electron;
-  const panes = new Map();
+  const hosts = new Map();
   const sessions = new Set();
 
+  // The Claude Code window's one browser goes by no key; each of the dashboard's tabs goes by the key its page gave it.
   const on = (channel, fn) => ipcMain.on(channel, (event, ...args) => {
-    const pane = paneOf(event);
-    if (pane) fn(pane, ...args);
+    const h = hostOf(event);
+    if (h) fn(h, ...args);
+  });
+  const onPage = (channel, fn) => on(channel, (h, value, key) => {
+    const p = pageOf(h, key);
+    if (p) fn(h, p, value);
   });
   on('browser:ready', ready);
-  on('browser:open', (p) => open(p));
-  on('browser:close', close);
-  on('browser:place', place);
-  on('browser:go', (p, text) => go(p, text));
+  on('browser:open', (h, key) => open(h, key));
+  on('browser:close', (h, key) => close(h, key));
+  on('browser:go', (h, text, key) => go(h, key, text));
   on('browser:width', keepWidth);
-  on('browser:run', (p, verb) => {
-    if (verb === 'reload') return reload(p);
+  onPage('browser:place', place);
+  onPage('browser:run', (h, p, verb) => {
+    if (verb === 'reload') return reload(h, p);
     if (verb === 'outside') return p.url && sendOut(p.url);
     if (Object.hasOwn(VERBS, verb)) VERBS[verb](p);
   });
 
-  // Each window has a pane of its own, kept as its workspace left it: the dashboard's floats over it, the Claude Code window's sits beside it.
-  function paneOf(event) {
+  // Each window has its own, kept as its workspace left it: the Claude Code window's one pinned beside it, the dashboard's tabs.
+  function hostOf(event) {
     const at = windowOf(event);
     if (!at) return null;
-    if (!panes.has(at.win)) {
+    if (!hosts.has(at.win)) {
       const was = saved(at.id, at.kind).read();
       const width = Number.isFinite(was.width) ? clampWidth(was.width) : PANE.width;
-      panes.set(at.win, { id: at.id, kind: at.kind, win: at.win, view: null, open: was.open === true, width, url: webAllows(was.url) ? was.url : null, title: '', loading: false, error: null, rect: null, widenedTo: null });
+      const h = { id: at.id, kind: at.kind, win: at.win, open: was.open === true, width, tabs: new Map(), made: 0, widenedTo: null };
+      const kept = at.kind === 'window' ? [{ key: BESIDE, url: was.url }] : keptTabs(was);
+      for (const t of kept) addPage(h, t.key, { url: webAllows(t.url) ? t.url : null, title: typeof t.title === 'string' ? t.title : '' });
+      hosts.set(at.win, h);
       at.win.on('closed', () => drop(at.win));
     }
-    return panes.get(at.win);
+    return hosts.get(at.win);
   }
 
-  // A window opening again, pinned, shows the page it was left on.
-  function ready(p) {
-    if (p.open && p.url && !p.view) return load(p, p.url);
-    tell(p);
+  // The dashboard's tabs as they were left, or the one page an older version kept.
+  function keptTabs(was) {
+    if (Array.isArray(was.tabs)) return was.tabs.filter((t) => keyed(t?.key)).slice(0, TABS);
+    return was.url ? [{ key: 'b0', url: was.url }] : [];
+  }
+
+  function addPage(h, key, extra = {}) {
+    const p = { key, view: null, url: null, title: '', loading: false, error: null, rect: null, opener: null, ...extra };
+    h.tabs.set(key, p);
+    return p;
+  }
+
+  function pageOf(h, key) {
+    if (h.kind === 'window') return h.tabs.get(BESIDE);
+    return keyed(key) ? h.tabs.get(key) ?? null : null;
+  }
+
+  // A window opening again, pinned, shows the page it was left on; a dashboard tab loads once it is first in view.
+  function ready(h) {
+    const p = h.tabs.get(BESIDE);
+    if (h.kind === 'window' && h.open && p?.url && !p.view) return load(h, p, p.url);
+    tell(h);
   }
 
   const clampWidth = (width) => Math.round(Math.min(PANE.max, Math.max(PANE.min, width)));
 
-  function keep(p) {
-    saved(p.id, p.kind).write({ open: p.open, width: p.width, url: p.url });
+  function keep(h) {
+    const store = saved(h.id, h.kind);
+    if (h.kind === 'window') return store.write({ open: h.open, width: h.width, url: h.tabs.get(BESIDE)?.url ?? null });
+    store.write({ tabs: [...h.tabs.values()].map(({ key, url, title }) => ({ key, url, title })) });
   }
 
-  function open(p) {
-    if (p.open) return tell(p);
-    p.open = true;
-    widen(p);
-    keep(p);
-    if (p.url && !p.view) load(p, p.url);
-    tell(p);
+  // The Claude Code window's is pinned open; on the dashboard, a new tab.
+  function open(h, key) {
+    if (h.kind !== 'window') {
+      if (keyed(key) && !h.tabs.has(key) && h.tabs.size < TABS) {
+        addPage(h, key);
+        keep(h);
+      }
+      return tell(h);
+    }
+    if (h.open) return tell(h);
+    h.open = true;
+    widen(h);
+    keep(h);
+    const p = h.tabs.get(BESIDE);
+    if (p.url && !p.view) load(h, p, p.url);
+    tell(h);
   }
 
-  function close(p) {
-    if (!p.open) return tell(p);
-    p.open = false;
+  // Unpinned, the Claude Code window's keeps its page for next time; a dashboard tab closed is gone.
+  function close(h, key) {
+    if (h.kind !== 'window') {
+      const p = pageOf(h, key);
+      if (p) {
+        h.tabs.delete(p.key);
+        shut(h, p);
+        keep(h);
+      }
+      return tell(h);
+    }
+    if (!h.open) return tell(h);
+    h.open = false;
+    const p = h.tabs.get(BESIDE);
     p.rect = null;
-    narrow(p);
-    keep(p);
-    layout(p);
-    tell(p);
+    narrow(h);
+    keep(h);
+    layout(h, p);
+    tell(h);
   }
 
-  // Only the Claude Code window grows for it; the dashboard's floats inside its own window.
-  function widen(p) {
-    if (p.kind !== 'window' || p.win.isMaximized?.() || p.win.isFullScreen?.()) return;
-    const from = p.win.getBounds();
-    const to = widened(from, areaOf(from), p.width);
+  function shut(h, p) {
+    if (!p.view) return;
+    h.win.contentView.removeChildView?.(p.view);
+    if (!p.view.webContents.isDestroyed()) p.view.webContents.close();
+    p.view = null;
+  }
+
+  // Only the Claude Code window grows for it; the dashboard's are inside its own window.
+  function widen(h) {
+    if (h.kind !== 'window' || h.win.isMaximized?.() || h.win.isFullScreen?.()) return;
+    const from = h.win.getBounds();
+    const to = widened(from, areaOf(from), h.width);
     if (to.x === from.x && to.width === from.width) return;
-    p.win.setBounds(to);
-    p.widenedTo = { from, to };
+    h.win.setBounds(to);
+    h.widenedTo = { from, to };
   }
 
   // Narrowed back only if it is as the pane left it, so a window you have since moved or sized stays as you made it.
-  function narrow(p) {
-    const was = p.widenedTo;
-    p.widenedTo = null;
+  function narrow(h) {
+    const was = h.widenedTo;
+    h.widenedTo = null;
     if (!was) return;
-    const now = p.win.getBounds();
+    const now = h.win.getBounds();
     if (now.x !== was.to.x || now.width !== was.to.width) return;
-    p.win.setBounds({ ...now, x: was.from.x, width: was.from.width });
+    h.win.setBounds({ ...now, x: was.from.x, width: was.from.width });
   }
 
   // Where the page drew the pane's body, in its own pixels; none hides the page, as while the divider is dragged.
-  function place(p, rect) {
-    const zoom = p.win.webContents.getZoomFactor?.() ?? 1;
+  function place(h, p, rect) {
+    const zoom = h.win.webContents.getZoomFactor?.() ?? 1;
     const ok = rect && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(rect[k]));
     p.rect = ok ? Object.fromEntries(['x', 'y', 'width', 'height'].map((k) => [k, Math.max(0, Math.round(rect[k] * zoom))])) : null;
-    layout(p);
+    if (p.rect && !p.view && p.url && !p.error) return load(h, p, p.url);
+    layout(h, p);
   }
 
-  function keepWidth(p, width) {
+  function keepWidth(h, width) {
     if (!Number.isFinite(width)) return;
-    p.width = clampWidth(width);
-    keep(p);
-    tell(p);
+    h.width = clampWidth(width);
+    keep(h);
+    tell(h);
   }
 
-  function go(p, text) {
+  function go(h, key, text) {
+    if (h.kind !== 'window' && keyed(key) && !h.tabs.has(key)) open(h, key);
+    const p = pageOf(h, key);
+    if (!p) return;
     const url = addressOf(text);
     if (!url) {
       p.error = { url: null, text: `Only web addresses open here, not ${String(text).trim()}.` };
-      layout(p);
-      return tell(p);
+      layout(h, p);
+      return tell(h);
     }
-    if (!p.open) open(p);
-    load(p, url);
+    if (h.kind === 'window' && !h.open) open(h);
+    load(h, p, url);
   }
 
-  function reload(p) {
-    if (p.error?.url) return load(p, p.error.url);
+  function reload(h, p) {
+    if (p.error?.url) return load(h, p, p.error.url);
     if (p.view) p.view.webContents.reload();
   }
 
-  function load(p, url) {
-    viewOf(p);
+  function load(h, p, url) {
+    viewOf(h, p);
     p.error = null;
     p.url = url;
-    keep(p);
+    keep(h);
     p.view.webContents.loadURL(url).catch(() => {});
-    layout(p);
-    tell(p);
+    layout(h, p);
+    tell(h);
   }
 
-  function viewOf(p) {
+  function viewOf(h, p) {
     if (p.view) return p.view;
-    const partition = partitionFor(p.id);
+    const partition = partitionFor(h.id);
     prepare(partition);
     const view = new WebContentsView({ webPreferences: { ...safePage, partition } });
     const contents = view.webContents;
-    guard(p, contents);
-    const changed = () => tell(p);
+    guard(h, p, contents);
+    const changed = () => tell(h);
     const loading = (now) => () => {
       p.loading = now;
       changed();
@@ -194,32 +257,33 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     contents.on('did-stop-loading', loading(false));
     contents.on('page-title-updated', (event, title) => {
       p.title = title;
+      if (h.kind !== 'window') keep(h);
       changed();
     });
-    contents.on('did-navigate', (event, url) => arrived(p, url));
-    contents.on('did-navigate-in-page', (event, url, isMainFrame) => isMainFrame && arrived(p, url));
+    contents.on('did-navigate', (event, url) => arrived(h, p, url));
+    contents.on('did-navigate-in-page', (event, url, isMainFrame) => isMainFrame && arrived(h, p, url));
     contents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ABORTED) return;
       p.error = { url, text: failure(url, code, description) };
-      layout(p);
+      layout(h, p);
       changed();
     });
     contents.on('render-process-gone', () => {
       p.error = { url: p.url, text: 'The page stopped working.' };
-      layout(p);
+      layout(h, p);
       changed();
     });
-    p.win.contentView.addChildView(view);
+    h.win.contentView.addChildView(view);
     p.view = view;
     return view;
   }
 
-  function arrived(p, url) {
+  function arrived(h, p, url) {
     p.url = url;
     p.error = null;
-    keep(p);
-    layout(p);
-    tell(p);
+    keep(h);
+    layout(h, p);
+    tell(h);
   }
 
   // Its own sign-ins, apart from the dashboard's and claude.ai's, and a plain Chrome to the sites it visits.
@@ -235,12 +299,14 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     });
   }
 
-  // A link that opens a tab opens here instead; a popup, such as a sign-in, opens over the window; anything not on the web stays out.
-  function guard(p, contents) {
+  // A link that opens a tab opens in a new one beside it on the dashboard, and in place beside Claude Code;
+  // a popup, such as a sign-in, opens over the window; anything not on the web stays out.
+  function guard(h, p, contents) {
     contents.setWindowOpenHandler(({ url, disposition }) => {
       if (!webAllows(url)) return refuse(url);
-      if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { ...POPUP, parent: p.win } };
-      load(p, url);
+      if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { ...POPUP, parent: h.win } };
+      if (h.kind !== 'window' && h.tabs.size < TABS) load(h, addPage(h, `t${(h.made += 1).toString(36)}${Date.now().toString(36)}`, { opener: p.key }), url);
+      else load(h, p, url);
       return { action: 'deny' };
     });
     const keepToWeb = (event) => {
@@ -253,7 +319,7 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     contents.on('did-create-window', (popup) => {
       popup.webContents.setWindowOpenHandler(({ url }) => {
         if (!webAllows(url)) return refuse(url);
-        load(p, url);
+        load(h, p, url);
         return { action: 'deny' };
       });
       popup.webContents.on('will-navigate', keepToWeb);
@@ -262,7 +328,7 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
   }
 
   function refuse(url) {
-    log(`kept a ${parse(url)?.protocol ?? 'strange'} link from opening in the browser beside Claude Code`);
+    log(`kept a ${parse(url)?.protocol ?? 'strange'} link from opening in the app's browser`);
     return { action: 'deny' };
   }
 
@@ -270,39 +336,42 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     const host = parse(url)?.host || 'a link';
     Promise.resolve()
       .then(() => openExternal(url))
-      .then(() => log(`sent ${host} from the browser beside Claude Code to your browser`), (err) => log(`kept ${host} in the browser beside Claude Code: ${err.message}`));
+      .then(() => log(`sent ${host} from the app's browser to your browser`), (err) => log(`kept ${host} in the app's browser: ${err.message}`));
   }
 
   // The page shows through where the view is hidden: before anything has loaded, when it failed, or with the pane shut.
-  function layout(p) {
+  function layout(h, p) {
     if (!p.view) return;
-    const shown = p.open && Boolean(p.rect) && !p.error && p.rect.width > 0 && p.rect.height > 0;
+    const shown = (h.kind !== 'window' || h.open) && Boolean(p.rect) && !p.error && p.rect.width > 0 && p.rect.height > 0;
     if (shown) p.view.setBounds(p.rect);
     p.view.setVisible(shown);
   }
 
-  function tell(p) {
-    const contents = p.win.webContents;
-    if (contents.isDestroyed()) return;
+  function describe(p) {
     const history = p.view?.webContents.navigationHistory;
-    contents.send('browser:state', {
-      open: p.open,
-      width: p.width,
+    return {
       url: p.url,
       title: p.title,
       loading: p.loading,
       canGoBack: Boolean(history?.canGoBack()),
       canGoForward: Boolean(history?.canGoForward()),
       error: p.error?.text ?? null,
-    });
+    };
+  }
+
+  function tell(h) {
+    const contents = h.win.webContents;
+    if (contents.isDestroyed()) return;
+    if (h.kind === 'window') return contents.send('browser:state', { open: h.open, width: h.width, ...describe(h.tabs.get(BESIDE)) });
+    contents.send('browser:state', { tabs: [...h.tabs.values()].map((p) => ({ key: p.key, ...describe(p), opener: p.opener })) });
   }
 
   // A view's page lives on after its window closes unless it is closed too.
   function drop(win) {
-    const p = panes.get(win);
-    panes.delete(win);
-    if (p?.view && !p.view.webContents.isDestroyed()) p.view.webContents.close();
+    const h = hosts.get(win);
+    hosts.delete(win);
+    for (const p of h?.tabs.values() ?? []) if (p.view && !p.view.webContents.isDestroyed()) p.view.webContents.close();
   }
 
-  return { panes };
+  return { hosts };
 }
