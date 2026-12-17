@@ -2,6 +2,12 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.10.0 (2026-12-17)
+
+### New
+
+- Browser in the rail, under Ask Claude, or B, opens a browser on the dashboard that floats like the Claude panel or pins to the right edge with the dashboard moved over beside it; it hides while anything is in front of it, and while it is open the links clicked in Claude Code open in it
+
 ## 1.9.0 (2026-12-17)
 
 ### New
