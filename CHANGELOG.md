@@ -2,6 +2,12 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.9.0 (2026-12-17)
+
+### New
+
+- The globe in the Claude Code window pins a browser to its right, for a dev server, a preview or an MR: the window widens to make room, links clicked in Claude Code open there while it is pinned, and it stays pinned on its page across restarts
+
 ## 1.8.0 (2026-12-16)
 
 ### New
