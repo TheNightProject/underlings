@@ -61,11 +61,11 @@ function kit({ browser = true } = {}) {
   return { sent, terms, globals, tell: (state) => listeners.forEach((fn) => fn(state)) };
 }
 
-async function claudeWindow({ search = '?t=test&window=terminal', browser = true } = {}) {
+async function claudeWindow({ search = '?t=test&window=terminal', browser = true, storage } = {}) {
   const posts = [];
   const k = kit({ browser });
   const page = await openPage({
-    search,
+    search, storage,
     globals: k.globals,
     respond(path, init) {
       if (init?.method === 'POST') posts.push([path, JSON.parse(init.body)]);
@@ -85,16 +85,20 @@ const toggle = (page) => page.$('#browser-toggle');
 const buttonIn = (page, label) => page.$$('#claude-browser button').find((b) => b.getAttribute('title') === label || b.textContent === label);
 const RECT = { left: 926, top: 41, right: 1480, bottom: 640, width: 554, height: 599 };
 
-test('the Claude Code window offers a browser to pin to its right, and nowhere else does', async () => {
+test('the Claude Code window offers a browser to pin to its right; the dashboard has its own in the rail; a page without the app has neither', async () => {
   const page = await claudeWindow();
   assert.ok(toggle(page));
   assert.equal(toggle(page).getAttribute('title'), 'Pin a browser to the right of Claude Code');
   assert.equal(page.$('#claude-browser').hidden, true, 'not until it is pinned');
-  for (const other of [await claudeWindow({ search: '?t=test' }), await claudeWindow({ browser: false })]) {
-    assert.equal(toggle(other), null);
-    assert.equal(other.$('#claude-browser'), null);
-  }
+  assert.equal(page.$('#open-browser'), null);
+  const dashboard = await claudeWindow({ search: '?t=test' });
+  assert.equal(toggle(dashboard), null, 'the dashboard\'s is not pinned beside anything');
+  assert.ok(dashboard.$('#open-browser'));
+  const bare = await claudeWindow({ browser: false });
+  assert.equal(toggle(bare), null);
+  assert.equal(bare.$('#claude-browser') === null && bare.$('#open-browser') === null, true);
   assert.deepEqual(page.errors, []);
+  assert.deepEqual(dashboard.errors, []);
 });
 
 test('pinning it shows the pane at its width beside Claude Code, and tells the app where its page goes', async () => {
@@ -202,4 +206,111 @@ test('dragging the divider sizes the pane, hiding the page meanwhile so the drag
   assert.deepEqual(page.sent(), [['width', 1120], ['place', { x: 926, y: 41, width: 554, height: 599 }]]);
   atWindow('pointermove', { clientX: 500 });
   assert.equal(pane.style.width, '1120px', 'the drag has ended');
+});
+
+const keep = () => {
+  const kept = new Map();
+  return { kept, getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
+};
+
+// The dashboard's own browser, a panel opened from the rail beside Ask Claude.
+function dashboard({ storage = keep() } = {}) {
+  return claudeWindow({ search: '?t=test', storage });
+}
+
+
+test('Browser sits under Ask Claude in the rail, with B, and opens a panel of its own that Esc closes', async () => {
+  const page = await dashboard();
+  const rail = page.$('#open-browser');
+  const order = rail.parentNode.childNodes.filter((n) => n.nodeType === 1).map((n) => n.getAttribute('id'));
+  assert.deepEqual(order.slice(order.indexOf('ask-claude'), order.indexOf('ask-claude') + 2), ['ask-claude', 'open-browser'], 'just under Ask Claude');
+  assert.match(rail.textContent, /Browser/);
+  assert.equal(rail.querySelector('kbd').textContent, 'B');
+  page.tell(closed());
+  page.sent();
+  rail.click();
+  assert.deepEqual(page.sent(), [['open']]);
+  page.at(RECT);
+  page.tell(pinned());
+  const panel = page.$('#browser-panel');
+  assert.equal(panel.hidden, false);
+  assert.equal(rail.getAttribute('aria-pressed'), 'true');
+  assert.equal(page.document.activeElement === page.$('#browser-panel .bw-address'), true, 'with nothing loaded, you type where to go');
+  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]]);
+  assert.equal(page.$('#browser-panel button[title="Unpin the browser"]') === null, true, 'its own Close is in its header');
+  page.$('#browser-panel .bp-head button[title="Close"]').click();
+  assert.deepEqual(page.sent(), [['close']]);
+  page.tell(closed());
+  assert.equal(panel.hidden, true);
+  page.fire(page.document.body, 'keydown', { key: 'B', shiftKey: true });
+  assert.deepEqual(page.sent(), [['open']], 'B opens it too');
+  page.tell(pinned({ url: LOCAL }));
+  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]], 'open again, where it was');
+  page.$('#browser-panel').focus();
+  page.fire(page.$('#browser-panel'), 'keydown', { key: 'Escape' });
+  assert.deepEqual(page.sent(), [['close']]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('it hides while anything is in front of it, and shows again once nothing is', async () => {
+  const page = await dashboard();
+  page.at(RECT);
+  let front = null;
+  page.document.elementFromPoint = (x, y) => (front && x > 1200 && y > 500 ? front : page.body());
+  page.tell(pinned({ url: LOCAL }));
+  page.sent();
+  front = page.$('#ask-claude');
+  page.run('browserPlace()');
+  assert.deepEqual(page.sent(), [['place', null]], 'a corner is covered');
+  page.run('browserPlace()');
+  assert.deepEqual(page.sent(), [], 'and it says so once');
+  front = null;
+  page.run('browserPlace()');
+  assert.deepEqual(page.sent(), [['place', { x: 926, y: 41, width: 554, height: 599 }]]);
+  page.$('#browser-panel').classList.add('moving');
+  page.run('browserPlace()');
+  assert.deepEqual(page.sent(), [['place', null]], 'and while it is moved');
+});
+
+test('pinned to the right it takes the full height of the window\'s right edge, the dashboard and the Claude panel keep clear of it, and it comes back pinned', async () => {
+  const storage = keep();
+  const page = await dashboard({ storage });
+  page.window.innerWidth = 1600;
+  page.window.innerHeight = 900;
+  page.tell(pinned({ url: LOCAL }));
+  const panel = page.$('#browser-panel');
+  const pin = page.$('#browser-pin');
+  assert.equal(pin.getAttribute('title'), 'Pin to the right');
+  pin.click();
+  assert.equal(panel.classList.contains('pinned'), true);
+  assert.deepEqual([panel.style.left, panel.style.top, panel.style.width, panel.style.height], ['840px', '0px', '760px', '900px']);
+  assert.ok(page.document.body.classList.contains('browser-pinned'));
+  assert.equal(page.run('browserReserved()'), 760);
+  assert.equal(pin.getAttribute('title'), 'Unpin it from the right');
+  assert.equal(pin.getAttribute('aria-pressed'), 'true');
+  assert.equal(JSON.parse(storage.kept.get('cc.browser.panel')).pinned, true, 'kept for next time');
+  page.run('openClaudePanel(true)');
+  const claude = page.$('#claude-panel');
+  assert.ok(parseFloat(claude.style.left) + parseFloat(claude.style.width) <= 840, 'the Claude panel stays to its left');
+  pin.click();
+  assert.equal(panel.classList.contains('pinned'), false);
+  assert.equal(page.document.body.classList.contains('browser-pinned'), false);
+  assert.equal(page.run('browserReserved()'), 0);
+});
+
+test('while it is open, a web link clicked in Claude Code in the panel opens in it, brought in front', async () => {
+  const page = await dashboard();
+  page.tell(pinned());
+  page.sent();
+  page.run('openClaudePanel(true)');
+  await page.settle(20);
+  const term = page.kit.terms.at(-1);
+  term.follow({}, 'http://localhost:3000/orders');
+  assert.deepEqual(page.sent().filter(([verb]) => verb === 'go'), [['go', 'http://localhost:3000/orders']]);
+  assert.equal(page.$('#browser-panel').classList.contains('float-back'), false, 'in front');
+  assert.equal(page.$('#claude-panel').classList.contains('float-back'), true);
+  page.tell(closed());
+  term.follow({}, 'http://localhost:3000/orders');
+  await page.settle(10);
+  assert.deepEqual(page.posts.filter(([path]) => path === '/api/open'), [['/api/open', { url: 'http://localhost:3000/orders' }]], 'closed, it goes to your browser as before');
 });

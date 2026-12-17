@@ -790,6 +790,7 @@ function render(keepFocus) {
   slot('renderSheet', d);
   slot('renderMessageModal');
   slot('renderClaudePanel');
+  slot('renderBrowserPanel');
   slot('renderAgentWindow');
   slot('renderCalendarEvent');
   slot('renderClaudeCode');

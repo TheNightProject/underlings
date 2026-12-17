@@ -145,7 +145,8 @@ function everywhereKeys() {
     { id: 'refresh', group: 'Everywhere', keys: ['R'], label: 'Refresh now', icon: 'refresh', run: () => refresh() },
     { id: 'settings-key', group: 'Everywhere', keys: [','], label: 'Settings', palette: false, run: () => goView('settings') },
     { id: 'claude', group: 'Everywhere', keys: ['c'], label: 'Ask Claude', detail: 'open the Claude panel, or go to it', icon: 'message', run: () => slot('askClaude') },
-  ];
+    slot('browserHere') ? { id: 'browser', group: 'Everywhere', keys: ['B'], label: 'Browser', detail: 'open the browser, bring it forward, or close it', icon: 'globe', terms: ['web', 'localhost', 'preview'], run: () => slot('toggleBrowser') } : null,
+  ].filter(Boolean);
 }
 
 function actionKeys() {
@@ -464,6 +465,7 @@ const ESC_STEPS = [
   [() => keyState.overlay === 'palette', () => closePalette()],
   [(target) => typingIn(target), leaveField],
   [(target) => Boolean(slot('claudeHasFocus', target)), () => slot('closeClaudePanel')],
+  [(target) => Boolean(slot('browserHasFocus', target)), () => slot('browserClose')],
   [(target) => Boolean(slot('agentWinHasFocus', target)), () => slot('agentWinClose')],
   [() => ui.board?.legend, () => slot('closeLegend', true)],
   [() => ui.armed, () => disarmKeys()],

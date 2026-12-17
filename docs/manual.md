@@ -688,15 +688,21 @@ to, Ctrl+Option+Cmd+C, and its Needs you card and banners all open it.
   line, in a table cell too, is still one link, and a table's borders never are. `!898` counts only
   when one open MR has that number. In the Claude Code window a click brings the dashboard forward
   and opens it there.
-- **A browser beside it.** The globe in the Claude Code window pins a browser to its right, for
-  what you are working on: a dev server, a preview, an MR. The window widens to make room, as far
+- **A browser beside it.** **Browser** in the rail, under Ask Claude, or **B**, opens a browser on
+  the dashboard, for what you are working on: a dev server, a preview, an MR. It floats like the
+  Claude panel, or the pin in its header pins it to the right edge at the window's full height,
+  where the dashboard and the Claude panel move over to keep clear of it and its left edge sizes
+  it; it comes back as you left it. Its page sits over the dashboard, so it hides while anything is
+  in front of it, a drawer or Jump to say, and shows again once nothing is; Browser or B brings it
+  in front, and pressed again closes it, as Esc does. The globe in the Claude Code window pins
+  another to the right of its terminal. That window widens to make room, as far
   as the screen allows, and narrows back when you unpin it unless you have since moved or sized it.
   Drag the divider to size it. Its address bar takes a link, a host (`localhost:3000`, `shop.test`
   and other local hosts over plain http, anything else over https) or a search; ⌘L reaches it.
-  While it is pinned, a web link you click in Claude Code opens there instead of your browser, and
+  While either is open, a web link you click in Claude Code opens there instead of your browser, and
   a page that does not load says why, such as nothing answering on that port, with Try again. It
-  stays pinned, at its width and on its page, across restarts. Each workspace's has its own
-  sign-ins, apart from the dashboard's and the artifact window's. A link that opens a tab opens in
+  stays pinned, at its width and on its page, across restarts. Each workspace's two share their
+  sign-ins, kept apart from the app's own page and the artifact window's. A link that opens a tab opens in
   it, a popup such as a sign-in opens over the window, a download goes to your browser, and nothing
   but http and https opens in it at all.
 - **Banners.** Its settings run `lib/claudehook.mjs` on Claude Code's `Notification`, `Stop` and
@@ -1292,11 +1298,12 @@ terminal, and only in their own top frame on the dashboard's origin, so a page t
 an artifact preview, gets nothing; the main process takes those messages only from that frame, and
 only from the view that has the terminal.
 
-The browser beside Claude Code is a sandboxed view with no preload, in a persistent partition of
-its own for each workspace, which is given only clipboard writes and full screen. It shows only
+The browser on the dashboard and beside Claude Code is a sandboxed view with no preload, in a
+persistent partition of its own for each workspace, which is given only clipboard writes and full screen. It shows only
 http and https: anything else it is sent to stays out, and a download goes to your browser. The
-same preload gives the Claude Code window's page its open, close, place, go, run and width, which
-the main process takes only from the top frame of a Claude Code window on the dashboard's origin.
+same preload gives the page its open, close, place, go, run and width, which
+the main process takes only from the top frame of the dashboard or a Claude Code window on the
+dashboard's origin, the dashboard's page given its own and the window's its own.
 
 ## Reloading
 

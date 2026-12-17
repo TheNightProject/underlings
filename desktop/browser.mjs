@@ -1,6 +1,6 @@
 import { chromeUserAgent } from './viewer.mjs';
 
-// A browser pinned to the right of Claude Code in its window, for what you are working on: a dev server, a preview, an MR.
+// A browser for what you are working on, a dev server, a preview or an MR: on the dashboard, or pinned to the right of Claude Code in its window.
 export const PANE = { width: 560, min: 320, max: 2400 };
 export const SEARCH = 'https://www.google.com/search?q=';
 const POPUP = { width: 520, height: 700 };
@@ -73,14 +73,14 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     if (Object.hasOwn(VERBS, verb)) VERBS[verb](p);
   });
 
-  // Each Claude Code window has a pane of its own, kept as its workspace left it.
+  // Each window has a pane of its own, kept as its workspace left it: the dashboard's floats over it, the Claude Code window's sits beside it.
   function paneOf(event) {
     const at = windowOf(event);
     if (!at) return null;
     if (!panes.has(at.win)) {
-      const was = saved(at.id).read();
+      const was = saved(at.id, at.kind).read();
       const width = Number.isFinite(was.width) ? clampWidth(was.width) : PANE.width;
-      panes.set(at.win, { id: at.id, win: at.win, view: null, open: was.open === true, width, url: webAllows(was.url) ? was.url : null, title: '', loading: false, error: null, rect: null, widenedTo: null });
+      panes.set(at.win, { id: at.id, kind: at.kind, win: at.win, view: null, open: was.open === true, width, url: webAllows(was.url) ? was.url : null, title: '', loading: false, error: null, rect: null, widenedTo: null });
       at.win.on('closed', () => drop(at.win));
     }
     return panes.get(at.win);
@@ -95,7 +95,7 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
   const clampWidth = (width) => Math.round(Math.min(PANE.max, Math.max(PANE.min, width)));
 
   function keep(p) {
-    saved(p.id).write({ open: p.open, width: p.width, url: p.url });
+    saved(p.id, p.kind).write({ open: p.open, width: p.width, url: p.url });
   }
 
   function open(p) {
@@ -117,8 +117,9 @@ export function createBrowser({ electron, safePage, chromeVersion, openExternal,
     tell(p);
   }
 
+  // Only the Claude Code window grows for it; the dashboard's floats inside its own window.
   function widen(p) {
-    if (p.win.isMaximized?.() || p.win.isFullScreen?.()) return;
+    if (p.kind !== 'window' || p.win.isMaximized?.() || p.win.isFullScreen?.()) return;
     const from = p.win.getBounds();
     const to = widened(from, areaOf(from), p.width);
     if (to.x === from.x && to.width === from.width) return;
