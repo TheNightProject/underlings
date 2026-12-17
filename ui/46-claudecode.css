@@ -14,7 +14,20 @@ body.terminal-window .app { display: none; }
 .tw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
 .tw-title { display: flex; align-items: center; gap: 8px; min-width: 0; font: 650 14px/1.2 var(--display); }
 .tw-tools { display: flex; align-items: center; gap: 4px; flex: none; }
-.tw-screen { min-height: 0; min-width: 0; overflow: hidden; padding: 8px 4px 4px 12px; }
+.tw-main { display: flex; min-height: 0; min-width: 0; }
+.tw-screen { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; padding: 8px 4px 4px 12px; }
+
+.bw-split { flex: none; width: 6px; cursor: col-resize; border-left: 1px solid var(--line); background: var(--raised); }
+.bw-split:hover { background: var(--hover); }
+.bw { flex: none; min-width: 320px; max-width: calc(100% - 366px); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); }
+.bw[hidden], .bw-split[hidden] { display: none; }
+.bw-bar { display: flex; align-items: center; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.bw-address { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--fg); font: 12.5px/1 var(--font); }
+.bw-address:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.bw-body { position: relative; min-height: 0; overflow: hidden; }
+.bw-note { display: grid; place-content: center; justify-items: center; gap: 10px; height: 100%; padding: 24px; color: var(--muted); text-align: center; }
+.bw-note p { max-width: 340px; margin: 0; }
+body.terminal-window.browsing .toast { right: auto; left: 20px; }
 .tw-screen .xterm { height: 100%; }
 .tw-note { margin: 4px 0; color: var(--muted); }
 

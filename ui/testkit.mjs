@@ -236,6 +236,14 @@ class Element extends Node {
     if (!this.disabled && this.isConnected) this.ownerDocument.focused = this;
   }
 
+  blur() {
+    if (this.ownerDocument.focused === this) this.ownerDocument.focused = null;
+  }
+
+  get parentElement() {
+    return this.parentNode?.nodeType === 1 ? this.parentNode : null;
+  }
+
   click() {
     this.dispatchEvent(new FakeEvent('click', { bubbles: true }));
   }

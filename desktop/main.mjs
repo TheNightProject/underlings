@@ -15,6 +15,7 @@ import { createSupervisor } from './supervisor.mjs';
 import { createWorkspaceAdmin } from './workspaceadmin.mjs';
 import { bundleOf, moveFor, moveJob, tidyAfterMove } from './relocate.mjs';
 import { AGENT_ENDED, agentKey, bridgeView, createTerminal } from './terminal.mjs';
+import { createBrowser } from './browser.mjs';
 import { createViewer } from './viewer.mjs';
 
 const APP_DIR = dirname(fileURLToPath(import.meta.url));
@@ -89,6 +90,7 @@ async function start() {
   claudeOnTop = readSaved(CLAUDE_FILE).onTop !== false;
   listenToTerminal();
   viewer = artifactViewer();
+  claudeBrowser();
   overlay = meetingOverlay();
   // Each worker is given these for its own workspace by desktopFor; here they stand for whichever is in front.
   const windows = {
@@ -521,6 +523,25 @@ function artifactViewer() {
     focusApp: () => app.focus({ steal: true }),
     log: (text) => host?.ctx.log(text),
   });
+}
+
+function claudeBrowser() {
+  return createBrowser({
+    electron: { WebContentsView, session, ipcMain },
+    safePage: SAFE_PAGE,
+    chromeVersion: process.versions.chrome,
+    openExternal: (url) => host.ctx.desktop.openExternal(url),
+    saved: (id) => ({ read: () => readSaved(fileFor('browser', id)), write: (value) => writeFileSync(fileFor('browser', id), JSON.stringify(value)) }),
+    windowOf: claudeWindowOf,
+    areaOf: (bounds) => screen.getDisplayMatching(bounds).workArea,
+    log: (text) => host?.ctx.log(text),
+  });
+}
+
+// Only a Claude Code window's own page drives the browser beside it.
+function claudeWindowOf(event) {
+  for (const [id, v] of views) if (bridgeView(event, { window: live(v.termWin) }, v.page?.origin)) return { id, win: v.termWin };
+  return null;
 }
 
 function openArtifactCopy(spec, id) {

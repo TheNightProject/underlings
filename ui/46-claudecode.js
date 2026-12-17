@@ -35,6 +35,7 @@ function renderClaudeCode() {
   tools.replaceChildren(...[
     guarded('claude-code-new', 'New session', 'plus', 'Start a new session?', () => busyAct('/api/claude/terminal/new', {}, 'claude-code-new')),
     onTop == null ? null : tool(label, onTop ? 'lock' : 'unlock', () => slot('claudeCall', '/api/claude/on-top', { on: !onTop }), { 'aria-pressed': String(Boolean(onTop)) }),
+    slot('browserTool'),
     tool('Back into the Claude panel', 'chevron-left', () => slot('claudeCall', '/api/claude/dock', {})),
   ].filter(Boolean));
 }
@@ -88,14 +89,19 @@ function claudeCodeListen() {
 function claudeCodeTerminal(key = null) {
   const term = new Terminal({
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono').trim(), fontSize: TERMINAL_FONT_PX, scrollback: TERMINAL_SCROLLBACK,
-    cursorBlink: true, theme: claudeCodeTheme(), linkHandler: { activate: (e, uri) => openOutside(uri) }, allowProposedApi: true,
+    cursorBlink: true, theme: claudeCodeTheme(), linkHandler: { activate: (e, uri) => claudeCodeFollow(uri) }, allowProposedApi: true,
   });
   const refs = slot('terminalLinks', term);
   // xterm.js gives a cell to the first provider that claims it, so these go in ahead of the plain web links.
   if (refs) term.registerLinkProvider(refs);
-  term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openOutside(uri)));
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => claudeCodeFollow(uri)));
   term.attachCustomKeyEventHandler((e) => claudeCodeKey(e, key));
   return term;
+}
+
+// The browser pinned beside it takes a web link while it is there; otherwise it goes to your browser.
+function claudeCodeFollow(uri) {
+  if (slot('browserTake', uri) !== true) openOutside(uri);
 }
 
 // A hidden screen measures as nothing, and fitting to that would squeeze Claude Code to two columns for whoever looks next.
@@ -145,7 +151,7 @@ function claudeCodeStart() {
   const screen = el('div', { class: 'tw-screen', id: 'claude-code-screen' });
   document.body.append(el('section', { id: 'claude-code', class: 'tw', 'aria-label': 'Claude Code' },
     el('header', { class: 'tw-head' }, el('div', { class: 'tw-title' }, el('span', { class: 'cp-badge' }, icon('terminal')), el('b', {}, 'Claude Code')), el('div', { class: 'tw-tools' })),
-    screen));
+    el('div', { class: 'tw-main' }, screen, slot('browserParts'))));
   claudeCodeShow(screen);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') claudeCodeShow(screen); });
 }
