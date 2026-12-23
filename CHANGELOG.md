@@ -2,6 +2,12 @@
 
 What changed in each version of Underlings, newest first. Each line is a merged change: `npm run release` drafts the next section from the ones merged since the last release.
 
+## 1.11.0 (2026-12-23)
+
+### New
+
+- Claude and the browser's tabs dock as columns at the dashboard's left or right edge, as many as fit, or float over it: drag a tab onto another group to join it, to an edge for a column of its own, or onto the dashboard to float it; ⌘T opens a browser tab beside the one in use, and an open drawer now comes in front of a floating browser
+
 ## 1.10.0 (2026-12-17)
 
 ### New
