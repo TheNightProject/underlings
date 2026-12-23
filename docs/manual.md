@@ -689,22 +689,33 @@ to, Ctrl+Option+Cmd+C, and its Needs you card and banners all open it.
   when one open MR has that number. In the Claude Code window a click brings the dashboard forward
   and opens it there.
 - **A browser beside it.** **Browser** in the rail, under Ask Claude, or **B**, opens a browser on
-  the dashboard, for what you are working on: a dev server, a preview, an MR. It floats like the
-  Claude panel, or the pin in its header pins it to the right edge at the window's full height,
-  where the dashboard and the Claude panel move over to keep clear of it and its left edge sizes
-  it; it comes back as you left it. Its page sits over the dashboard, so it hides while anything is
-  in front of it, a drawer or Jump to say, and shows again once nothing is; Browser or B brings it
-  in front, and pressed again closes it, as Esc does. The globe in the Claude Code window pins
-  another to the right of its terminal. That window widens to make room, as far
-  as the screen allows, and narrows back when you unpin it unless you have since moved or sized it.
-  Drag the divider to size it. Its address bar takes a link, a host (`localhost:3000`, `shop.test`
-  and other local hosts over plain http, anything else over https) or a search; ⌘L reaches it.
-  While either is open, a web link you click in Claude Code opens there instead of your browser, and
-  a page that does not load says why, such as nothing answering on that port, with Try again. It
-  stays pinned, at its width and on its page, across restarts. Each workspace's two share their
-  sign-ins, kept apart from the app's own page and the artifact window's. A link that opens a tab opens in
-  it, a popup such as a sign-in opens over the window, a download goes to your browser, and nothing
-  but http and https opens in it at all.
+  the dashboard, for what you are working on: a dev server, a preview, an MR. It has tabs: **+** or
+  ⌘T opens another beside the one in use, × closes one, and a link that opens a tab opens in a new
+  one beside it. It floats like the Claude panel; Browser or B brings the floating ones in front of
+  whatever covers them, and pressed again puts them away, as Esc does, with their tabs kept. The
+  globe in the Claude Code window pins one more to the right of its terminal. That window widens
+  to make room, as far as the screen allows, and narrows back when you unpin it unless you have
+  since moved or sized it; drag the divider to size it. Each address bar takes a link, a host
+  (`localhost:3000`, `shop.test` and other local hosts over plain http, anything else over https)
+  or a search; ⌘L reaches the one in use. While a browser is out, a web link you click in Claude
+  Code opens in the one last used instead of your browser, and a page that does not load says why,
+  such as nothing answering on that port, with Try again. Tabs come back across restarts, each
+  loading once it is first in view. Each workspace's browsers share their sign-ins, kept apart from
+  the app's own page and the artifact window's. A popup such as a sign-in opens over the window, a
+  download goes to your browser, and nothing but http and https opens in any of them.
+- **Docking.** The Claude panel and the browser's tabs dock as columns at the dashboard's left,
+  beside the side bar, or at its right, as many as you like: Claude Code in one, a dev server in
+  the next and an MR in a third, say. A floating panel's header has **Dock it at the left** and
+  **Dock it at the right**, and a column's has **Float it**; Jump to can dock or float Claude too.
+  Or drag: a tab, Claude's included, let go on another group's tabs joins them; let go on a
+  column's left or right quarter it makes a column beside it; at the dashboard's left or right edge
+  a column there; anywhere else on the dashboard it floats. A highlight shows where it will land.
+  Dragging a group by the empty part of its header moves all its tabs the same way. Each column's
+  inner edge sizes it; when they would leave the dashboard too little room they all narrow. The
+  dashboard and the floating panels keep clear of the columns, and the layout is kept for this
+  browser. Docked, Claude stays put when you press Esc; closed, it opens where it was docked. The
+  pages hide while anything is in front of them, a drawer or Jump to say, while their tab is not
+  showing, and while you drag. On a phone-narrow window columns float as sheets.
 - **Banners.** Its settings run `lib/claudehook.mjs` on Claude Code's `Notification`, `Stop` and
   `UserPromptSubmit` hooks. A notification becomes a banner and a Needs you card, "Claude needs
   you" with Claude's own words and nothing else, and a click on either opens the panel. The card

@@ -31,17 +31,6 @@ body.terminal-window.browsing .toast { right: auto; left: 20px; }
 
 .open-browser { margin-top: -14px; }
 .open-browser[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); background: var(--accent-soft); }
-.bpanel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; padding-bottom: 18px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--menu-shadow); overflow: hidden; outline: none; }
-.bpanel .bw { min-width: 0; max-width: none; }
-.bp-head .cp-title { min-width: 0; }
-.bp-page { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 500 12px/1.4 var(--font); }
-.bp-edge { display: none; }
-.bpanel.pinned { padding: 0 0 0 6px; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
-.bpanel.pinned .bp-edge { display: block; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; touch-action: none; }
-.bpanel.pinned .bp-edge:hover { background: var(--hover); }
-.bpanel.pinned .float-grip { display: none; }
-body.browser-pinned .app { margin-right: var(--browser-pinned); }
-body.browser-pinned .toast { right: calc(var(--browser-pinned) + 20px); }
 .tw-screen .xterm { height: 100%; }
 .tw-note { margin: 4px 0; color: var(--muted); }
 

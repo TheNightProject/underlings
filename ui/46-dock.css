@@ -1,0 +1,61 @@
+.dock { position: fixed; top: 0; bottom: 0; z-index: 4; display: flex; }
+.dock[hidden] { display: none; }
+#dock-right { right: 0; }
+body.dock-left #main { margin-left: var(--dock-left); }
+body.dock-right .app { margin-right: var(--dock-right); }
+body.dock-right .toast { right: calc(var(--dock-right) + 20px); }
+
+.dgroup { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; background: var(--panel); outline: none; }
+.dgroup[hidden] { display: none; }
+.dgroup.dcol { height: 100%; flex: none; border-left: 1px solid var(--line-strong); }
+#dock-left .dgroup.dcol { border-left: 0; border-right: 1px solid var(--line-strong); }
+.dgroup.float { padding-bottom: 18px; border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--menu-shadow); overflow: hidden; }
+.dgroup:not(.float) .float-grip { display: none; }
+/* Floating panels stay above the drawer so Claude can be asked about it; a browser goes behind it, as its page cannot be drawn under it. */
+body:is(.drawer-open, .sheet-open) .dgroup.float.showing-browser { z-index: 4; }
+
+.dg-head { display: flex; align-items: flex-end; gap: 6px; min-width: 0; padding: 6px 6px 0; border-bottom: 1px solid var(--line); background: var(--raised); cursor: grab; touch-action: none; }
+.dgroup.moving .dg-head { cursor: grabbing; }
+.dg-tabs { display: flex; align-items: flex-end; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dg-tab { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 64px; max-width: 220px; height: 30px; padding: 0 4px 0 10px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--muted); font: 500 12.5px/1.2 var(--font); cursor: pointer; user-select: none; }
+.dg-tab:hover { color: var(--fg); background: var(--hover); }
+.dg-tab[aria-selected="true"] { color: var(--fg); background: var(--panel); border-color: var(--line); }
+.dg-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dg-tab svg.i { width: 13px; height: 13px; flex: none; }
+.dg-tab[aria-selected="true"] svg.i { color: var(--accent); }
+.dg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-tab .dg-x { padding: 3px; border: 0; background: transparent; opacity: 0; }
+.dg-tab:hover .dg-x, .dg-tab[aria-selected="true"] .dg-x, .dg-tab .dg-x:focus-visible { opacity: 0.7; }
+.dg-tab .dg-x:hover { opacity: 1; background: var(--hover); }
+.dg-tab .dg-x svg.i { width: 12px; height: 12px; }
+.dg-busy { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.5px solid var(--muted); border-top-color: transparent; animation: dg-spin 0.8s linear infinite; }
+@keyframes dg-spin { to { transform: rotate(360deg); } }
+.dg-new { align-self: center; padding: 4px; margin-bottom: 2px; }
+.dg-tools { display: flex; align-items: center; gap: 2px; flex: none; padding-bottom: 4px; }
+.dg-tools button.icon-only { padding: 5px; }
+.dg-body { position: relative; display: grid; min-height: 0; min-width: 0; }
+.dg-body > * { grid-area: 1 / 1; min-height: 0; min-width: 0; }
+.dg-body > [hidden] { display: none; }
+.dg-body .bw { min-width: 0; max-width: none; }
+.dg-edge { display: none; position: absolute; top: 0; bottom: 0; z-index: 2; width: 6px; cursor: col-resize; touch-action: none; }
+.dgroup.dcol .dg-edge { display: block; }
+#dock-right .dg-edge { left: -3px; }
+#dock-left .dg-edge { right: -3px; }
+.dg-edge:hover { background: var(--hover); }
+
+.cpanel.docked { position: static; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.cpanel.docked .cp-head { padding: 4px 6px 4px 10px; }
+.cpanel.docked .cp-title .cp-badge, .cpanel.docked .cp-title b { display: none; }
+.cpanel.docked .float-grip { display: none; }
+
+.dock-hint { position: fixed; z-index: 30; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.dock-hint[hidden] { display: none; }
+.dock-ghost { position: fixed; z-index: 31; pointer-events: none; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--fg); box-shadow: var(--shadow); font: 500 12.5px/1.3 var(--font); white-space: nowrap; }
+body.docking, body.docking * { cursor: grabbing !important; user-select: none; }
+
+@media (max-width: 640px) {
+  .dock { display: none; }
+  body.dock-left #main { margin-left: 0; }
+  body.dock-right .app { margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .dg-busy { animation: none; } }

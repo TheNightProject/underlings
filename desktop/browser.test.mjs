@@ -62,7 +62,10 @@ class FakeContents extends EventEmitter {
 class FakeWindow extends EventEmitter {
   webContents = new FakeContents();
   children = [];
-  contentView = { addChildView: (view) => this.children.push(view) };
+  contentView = {
+    addChildView: (view) => this.children.push(view),
+    removeChildView: (view) => { this.children = this.children.filter((v) => v !== view); },
+  };
 
   constructor(bounds = { x: 100, y: 80, width: 920, height: 640 }) {
     super();
@@ -342,17 +345,75 @@ test('closing the Claude Code window closes the page with it', () => {
   assert.equal(page().closed, true);
 });
 
-test('the dashboard has a browser of its own, kept apart from the Claude Code window\'s, that never resizes its window', () => {
+const tabState = (extra = {}) => ({ url: null, title: '', loading: false, canGoBack: false, canGoForward: false, error: null, opener: null, ...extra });
+
+test('the dashboard has tabs of its own, kept apart from the Claude Code window\'s, that never resize its window', () => {
   const { dashboard, fromDashboard, send, files, win } = setup();
-  fromDashboard('browser:open');
-  fromDashboard('browser:place', { x: 600, y: 60, width: 700, height: 560 });
-  fromDashboard('browser:go', 'localhost:5173');
+  fromDashboard('browser:open', 'b1');
+  fromDashboard('browser:place', { x: 600, y: 60, width: 700, height: 560 }, 'b1');
+  fromDashboard('browser:go', 'localhost:5173', 'b1');
   assert.deepEqual(dashboard.bounds, { x: 0, y: 25, width: 1400, height: 900 });
   assert.deepEqual(dashboard.children, [FakeView.made[0]]);
   assert.equal(FakeView.made[0].webPreferences.partition, 'persist:browser-default', 'the same sign-ins as the Claude Code window\'s');
-  assert.deepEqual(files.get('panel'), { open: true, width: PANE.width, url: 'http://localhost:5173/' });
-  assert.equal(dashboard.webContents.lastState().url, 'http://localhost:5173/');
+  assert.equal(FakeView.made[0].visible, true);
+  assert.deepEqual(files.get('panel'), { tabs: [{ key: 'b1', url: 'http://localhost:5173/', title: '' }] });
+  assert.deepEqual(dashboard.webContents.lastState(), { tabs: [{ key: 'b1', ...tabState({ url: 'http://localhost:5173/' }) }] });
   send('browser:ready');
   assert.equal(win.webContents.lastState().open, false, 'the Claude Code window\'s is its own');
   assert.equal(files.get('default').open, undefined);
+});
+
+test('each tab is a page of its own; closing one closes its page, and nothing but a tab\'s own key reaches it', () => {
+  const { dashboard, fromDashboard, files } = setup();
+  fromDashboard('browser:go', 'localhost:3000', 'b1');
+  fromDashboard('browser:go', 'example.com', 'b2');
+  const [one, two] = FakeView.made;
+  assert.deepEqual(dashboard.children, [one, two]);
+  assert.deepEqual(one.webContents.loaded, ['http://localhost:3000/']);
+  assert.deepEqual(two.webContents.loaded, ['https://example.com/']);
+  fromDashboard('browser:place', { x: 10, y: 10, width: 400, height: 300 }, 'b2');
+  assert.equal(two.visible, true);
+  assert.equal(one.visible, false, 'a tab placed nowhere is hidden');
+  fromDashboard('browser:run', 'back', 'b1');
+  assert.deepEqual([one.webContents.went, two.webContents.went], [['back'], []]);
+  fromDashboard('browser:close', 'b1');
+  assert.equal(one.webContents.closed, true);
+  assert.deepEqual(dashboard.children, [two]);
+  assert.deepEqual(dashboard.webContents.lastState().tabs.map((t) => t.key), ['b2']);
+  assert.deepEqual(files.get('panel').tabs.map((t) => t.key), ['b2']);
+  for (const key of [undefined, '', '../x', 'a b', 'x'.repeat(41)]) fromDashboard('browser:open', key);
+  fromDashboard('browser:go', 'example.com', 'no such/key');
+  assert.deepEqual(dashboard.webContents.lastState().tabs.map((t) => t.key), ['b2']);
+  for (let n = 0; n < 30; n++) fromDashboard('browser:open', 'many' + n);
+  assert.equal(dashboard.webContents.lastState().tabs.length, 24, 'and there is a limit');
+});
+
+test('the dashboard\'s tabs come back as they were left, each loading only once it is in view', () => {
+  const again = setup();
+  again.files.set('panel', { tabs: [{ key: 'b1', url: 'http://localhost:3000/', title: 'Orders' }, { key: 'b2', url: 'file:///etc/passwd' }, { key: '../no', url: 'https://example.com/' }] });
+  again.fromDashboard('browser:ready');
+  assert.deepEqual(again.dashboard.webContents.lastState(), { tabs: [{ key: 'b1', ...tabState({ url: 'http://localhost:3000/', title: 'Orders' }) }, { key: 'b2', ...tabState() }] });
+  assert.equal(FakeView.made.length, 0, 'nothing loads until it is seen');
+  again.fromDashboard('browser:place', { x: 10, y: 10, width: 400, height: 300 }, 'b1');
+  assert.deepEqual(FakeView.made[0].webContents.loaded, ['http://localhost:3000/']);
+  assert.equal(FakeView.made[0].visible, true);
+  const older = setup();
+  older.files.set('panel', { open: true, width: 560, url: 'http://localhost:5173/' });
+  older.fromDashboard('browser:ready');
+  assert.deepEqual(older.dashboard.webContents.lastState().tabs.map((t) => [t.key, t.url]), [['b0', 'http://localhost:5173/']], 'the page an older version kept is its first tab');
+});
+
+test('on the dashboard a link to a new tab opens in a new tab beside it, and a page\'s title is kept for its tab', () => {
+  const { fromDashboard, dashboard, files } = setup();
+  fromDashboard('browser:go', 'localhost:3000', 'b1');
+  const [first] = FakeView.made;
+  assert.deepEqual(first.webContents.openHandler({ url: 'https://docs.example.com/', disposition: 'foreground-tab' }), { action: 'deny' });
+  assert.equal(first.webContents.loaded.length, 1, 'the page it came from stays put');
+  const tabs = dashboard.webContents.lastState().tabs;
+  assert.equal(tabs.length, 2);
+  assert.equal(tabs[1].opener, 'b1');
+  assert.equal(tabs[1].url, 'https://docs.example.com/');
+  assert.deepEqual(FakeView.made[1].webContents.loaded, ['https://docs.example.com/']);
+  first.webContents.emit('page-title-updated', {}, 'Orders');
+  assert.equal(files.get('panel').tabs[0].title, 'Orders');
 });

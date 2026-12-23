@@ -239,8 +239,10 @@ test('the preload offers the terminal and the browser beside it only to the top 
   ccBrowser.place({ x: '10', y: 40, width: 500, height: 600, extra: 'dropped' });
   ccBrowser.place(null);
   ccBrowser.width('480');
+  ccBrowser.go('example.com', { toString: () => 'b1' });
+  ccBrowser.close(7);
   ccBrowser.onState(() => {});
-  assert.deepEqual(JSON.parse(JSON.stringify(page.sent)), [['browser:go', 'localhost:3000'], ['browser:place', { x: 10, y: 40, width: 500, height: 600 }], ['browser:place', null], ['browser:width', 480], ['browser:ready']], 'the bounds are four numbers, made in the page\'s realm');
+  assert.deepEqual(JSON.parse(JSON.stringify(page.sent)), [['browser:go', 'localhost:3000', null], ['browser:place', { x: 10, y: 40, width: 500, height: 600 }, null], ['browser:place', null, null], ['browser:width', 480], ['browser:go', 'example.com', 'b1'], ['browser:close', '7'], ['browser:ready']], 'the bounds are four numbers and a tab is named by a string, made in the page\'s realm');
   assert.deepEqual(load({ href: `${origin}/?t=x`, top: false }).exposed, {}, 'a frame');
   assert.deepEqual(load({ href: 'https://evil.example/' }).exposed, {}, 'another origin');
   assert.deepEqual(load({ href: `${origin}/`, argv: [] }).exposed, {}, 'no origin given');

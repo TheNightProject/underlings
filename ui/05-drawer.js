@@ -68,6 +68,7 @@ function renderDrawer(d) {
   host.inert = Boolean(ui.file);
   document.querySelector('.app').inert = Boolean(open || ui.file);
   document.body.classList.toggle('drawer-open', Boolean(open));
+  slot('browserPlaceAll');
   host.replaceChildren(...(ui.mr ? [drawer(drawerContext(ui.mr, d))] : ui.ticket ? [slot('ticketDrawer', d)].filter(Boolean) : []));
   const body = host.querySelector('.drawer-body');
   if (body) body.scrollTop = scroll;
@@ -180,6 +181,7 @@ function renderSheet(d) {
   const scroll = host.querySelector('.sheet-body')?.scrollTop ?? 0;
   host.hidden = !ui.file;
   document.body.classList.toggle('sheet-open', Boolean(ui.file));
+  slot('browserPlaceAll');
   host.replaceChildren(...(ui.file ? [fileSheet(ui.file, d)] : []));
   const body = host.querySelector('.sheet-body');
   if (body) body.scrollTop = scroll;

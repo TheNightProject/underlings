@@ -26,8 +26,9 @@ function claudePanelShown() {
   return claudePanel.open && !claudeState()?.poppedOut && !slot('terminalWindowOnly') && !slot('meetingWindowOnly');
 }
 
+// Docked, it stays where it is put, so Esc leaves it be.
 function claudeHasFocus(target) {
-  return claudePanel.open && Boolean(target?.closest?.('#claude-panel'));
+  return claudePanel.open && Boolean(target?.closest?.('#claude-panel')) && !slot('dockHas', 'claude');
 }
 
 function claudeSavePlace() {
@@ -35,7 +36,16 @@ function claudeSavePlace() {
 }
 
 function claudeFit(box) {
+  if (slot('dockHas', 'claude')) return;
   floatFit(box, claudePanel.place, { min: CLAUDE_MIN, size: CLAUDE_SIZE });
+}
+
+// Out of the dock, floating where it was let go.
+function claudeFloatAt(point) {
+  if (point) claudePanel.place = { ...claudePanel.place, x: point.x - 120, y: point.y - 16 };
+  claudeSavePlace();
+  claudePaint();
+  floatFront(byId('claude-panel'));
 }
 
 function claudeHost() {
@@ -76,8 +86,14 @@ function claudeGrow(e) {
   }
 }
 
+// Docked, its header drags it as the dock's tab; floating, it moves, and docks if it is let go where it would.
 function claudeDrag(e, how) {
   const host = byId('claude-panel');
+  if (slot('dockHas', 'claude')) {
+    if (how === 'move' && !e.target.closest?.('button')) slot('dockTabDown', e, slot('dockGroupOf', 'claude'), 'claude');
+    return;
+  }
+  if (how === 'move' && !e.target.closest?.('button')) slot('dockWatch', e, 'claude');
   floatDrag(e, how, host, (rect, done) => {
     claudePanel.place = { ...claudePanel.place, ...rect };
     if (done) claudeSavePlace();
@@ -107,6 +123,7 @@ function closeClaudePanel() {
 }
 
 function claudeFocusBox() {
+  slot('dockReveal', 'claude');
   if (slot('claudeCodeHere')) return slot('claudeCodeFocus');
   byId('claude-box')?.focus({ preventScroll: true });
 }
@@ -231,9 +248,10 @@ function renderClaudePanel() {
 
 function claudePaint() {
   const host = claudeHost();
+  slot('dockClaudeFollow');
   const shown = claudePanelShown();
   const terminal = Boolean(slot('claudeCodeHere'));
-  host.hidden = !shown;
+  host.hidden = !shown || slot('dockShows', 'claude') === false;
   host.classList.toggle('terminal', terminal);
   if (!shown) {
     claudePanel.termShown = false;
@@ -268,9 +286,17 @@ function claudeTerminalTools() {
   const tool = (label, iconName, onclick) => el('button', { type: 'button', class: 'icon-only', title: label, 'aria-label': label, onclick }, icon(iconName));
   return [
     guarded('claude-code-new', 'New session', 'plus', 'Start a new session?', () => busyAct('/api/claude/terminal/new', {}, 'claude-code-new')),
+    ...claudeDockTools(tool),
     claudeState()?.canPopOut ? tool('Pop out into the Claude Code window', 'external', claudePopOut) : null,
     tool('Close', 'x', closeClaudePanel),
   ].filter(Boolean);
+}
+
+// Floating, it docks at either side; docked, it floats again. Dragging its header does either, anywhere.
+function claudeDockTools(tool) {
+  if (!slot('dockHere')) return [];
+  if (slot('dockHas', 'claude')) return [tool('Float it over the dashboard', 'float', () => slot('dockFloatClaude'))];
+  return [tool('Dock it at the left, beside the side bar', 'panel-left', () => slot('dockClaude', 'left')), tool('Dock it at the right', 'panel-right', () => slot('dockClaude', 'right'))];
 }
 
 function claudePaintFoot(host, a, live) {
@@ -299,8 +325,9 @@ function claudeTools(a, live) {
     tool(claudePanel.history ? 'Hide earlier chats' : 'Earlier chats', 'clock', () => { claudePanel.history = !claudePanel.history; claudePaint(); }, { 'aria-expanded': String(claudePanel.history), disabled: !claudeState()?.history?.length }),
     tool('New chat', 'plus', claudeNewChat, { disabled: !a }),
     a ? claudeTerminalButton(a, live) : null,
+    ...claudeDockTools(tool),
     pop ? tool('Pop out into a window of its own', 'external', claudePopOut) : null,
-    tool('Close (Esc)', 'x', closeClaudePanel),
+    tool(slot('dockHas', 'claude') ? 'Close' : 'Close (Esc)', 'x', closeClaudePanel),
   ].filter(Boolean);
 }
 

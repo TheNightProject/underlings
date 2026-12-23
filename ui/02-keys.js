@@ -145,7 +145,7 @@ function everywhereKeys() {
     { id: 'refresh', group: 'Everywhere', keys: ['R'], label: 'Refresh now', icon: 'refresh', run: () => refresh() },
     { id: 'settings-key', group: 'Everywhere', keys: [','], label: 'Settings', palette: false, run: () => goView('settings') },
     { id: 'claude', group: 'Everywhere', keys: ['c'], label: 'Ask Claude', detail: 'open the Claude panel, or go to it', icon: 'message', run: () => slot('askClaude') },
-    slot('browserHere') ? { id: 'browser', group: 'Everywhere', keys: ['B'], label: 'Browser', detail: 'open the browser, bring it forward, or close it', icon: 'globe', terms: ['web', 'localhost', 'preview'], run: () => slot('toggleBrowser') } : null,
+    slot('browserHere') ? { id: 'browser', group: 'Everywhere', keys: ['B'], label: 'Browser', detail: 'open a browser, bring the floating ones forward, or put them away', icon: 'globe', terms: ['web', 'localhost', 'preview'], run: () => slot('toggleBrowser') } : null,
   ].filter(Boolean);
 }
 
@@ -159,6 +159,7 @@ function actionKeys() {
       focus: () => ({ find: () => headerButton(/^(?:Pause|Resume) full auto$/), reveal: () => goView('full-auto') }),
     } : null,
     ...claudeActions(),
+    ...(slot('dockActions') ?? []),
     { id: 'act-email', group: 'Actions', label: 'Read email now', detail: 'Claude Code reads your inbox again', icon: 'mail', run: () => goView('email', () => slot('refreshEmail')) },
     ...(slot('calendarActions') ?? []),
     { id: 'act-slack', group: 'Actions', label: 'Read Slack now', detail: 'Claude Code reads what needs you in Slack again', icon: 'hash', run: () => goView('slack', () => slot('refreshSlack')) },
