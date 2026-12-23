@@ -4,6 +4,7 @@
 const BROWSER_MIN = 320;
 const BROWSER_TERMINAL_MIN = 360;
 const BROWSER_CHECK_MS = 200;
+const BROWSER_COVER_GRID = 5;
 // The Claude Code window's one browser, beside the terminal.
 const claudeBrowser = {
   state: null, split: null, pane: null, body: null, note: null, address: null, back: null, forward: null, reload: null,
@@ -260,23 +261,33 @@ function browserWatch() {
   }
 }
 
+// An open drawer or file dims the dashboard and comes in front of every browser, floating ones too, since a page cannot be drawn under it.
+function browserOverlaid() {
+  return ['drawer-open', 'sheet-open'].some((name) => document.body.classList.contains(name));
+}
+
+// Across a grid rather than at the corners, so a menu, toast or tip over part of the page hides it as well.
 function browserCovered(body) {
   if (body.closest?.('.moving')) return true;
   if (typeof document.elementFromPoint !== 'function') return false;
   const r = body.getBoundingClientRect();
   const inset = 3;
-  const points = [[r.left + inset, r.top + inset], [r.right - inset, r.top + inset], [r.left + inset, r.bottom - inset], [r.right - inset, r.bottom - inset], [(r.left + r.right) / 2, (r.top + r.bottom) / 2]];
-  return points.some(([x, y]) => {
+  const steps = BROWSER_COVER_GRID - 1;
+  for (let i = 0; i <= steps; i += 1) for (let j = 0; j <= steps; j += 1) {
+    const x = r.left + inset + ((r.width - 2 * inset) * i) / steps;
+    const y = r.top + inset + ((r.height - 2 * inset) * j) / steps;
     const hit = document.elementFromPoint(x, y);
-    return Boolean(hit) && !body.contains(hit);
-  });
+    if (hit && !body.contains(hit)) return true;
+  }
+  return false;
 }
 
 // Each tab's page goes where its body is, or nowhere while it is not in view, covered, or a tab or a divider is being dragged.
 function browserPlaceAll() {
   const dragging = Boolean(slot('dockDragging'));
+  const overlaid = browserOverlaid();
   for (const t of browserTabs.tabs.values()) {
-    const hidden = dragging || !slot('dockShows', t.key) || browserCovered(t.body);
+    const hidden = dragging || overlaid || !slot('dockShows', t.key) || browserCovered(t.body);
     browserSend(t, hidden ? null : t.body.getBoundingClientRect());
   }
   browserWatch();

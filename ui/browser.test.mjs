@@ -427,6 +427,38 @@ test('each page hides while anything is in front of it, while it is not its grou
   assert.deepEqual(page.sent().filter(([verb, , k]) => verb === 'place' && k === key).at(-1), ['place', null, key], 'not its group\'s tab, it is hidden');
 });
 
+test('an open drawer or file comes in front of a floating browser, whose page hides until it closes', async () => {
+  const { page, key } = await oneTab();
+  const g = group(page);
+  const body = g.querySelector('.bw-body');
+  at(body, { left: 600, top: 60, width: 700, height: 560 });
+  page.document.elementFromPoint = () => body;
+  page.tell(tabs(tab(key, { url: LOCAL })));
+  page.sent();
+  assert.ok(g.classList.contains('float') && g.classList.contains('showing-browser'), 'the CSS drops it behind the drawer by this');
+  page.document.body.classList.add('drawer-open');
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [['place', null, key]]);
+  page.document.body.classList.remove('drawer-open');
+  page.document.body.classList.add('sheet-open');
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [], 'still hidden under a file');
+  page.document.body.classList.remove('sheet-open');
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent(), [['place', { x: 600, y: 60, width: 700, height: 560 }, key]]);
+});
+
+test('something over only part of a page, away from its corners and centre, hides it too', async () => {
+  const { page, key } = await oneTab();
+  const body = group(page).querySelector('.bw-body');
+  at(body, { left: 600, top: 60, width: 700, height: 560 });
+  const toast = page.$('#ask-claude');
+  page.document.elementFromPoint = (x, y) => (x > 760 && x < 800 && y > 180 && y < 210 ? toast : body);
+  page.tell(tabs(tab(key, { url: LOCAL })));
+  page.run('browserPlaceAll()');
+  assert.deepEqual(page.sent().filter(([verb]) => verb === 'place').at(-1), ['place', null, key]);
+});
+
 test('a web link clicked in Claude Code opens in the browser tab last used, brought into view; with the browsers put away it goes to your browser', async () => {
   const { page, key } = await oneTab();
   page.run('openClaudePanel(true)');

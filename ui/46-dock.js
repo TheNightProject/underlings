@@ -303,6 +303,7 @@ function dockPaint() {
     n.host.classList.toggle('dcol', g.at !== 'float' && !narrow);
     n.host.dataset.at = g.at;
     const active = shown.some(([key]) => key === g.active) ? g.active : shown[0]?.[0];
+    n.host.classList.toggle('showing-browser', Boolean(active) && active !== CLAUDE_TAB);
     const focused = n.tabs.contains(document.activeElement) ? document.activeElement.closest?.('.dg-tab')?.dataset.tab : null;
     n.tabs.replaceChildren(...shown.map(([key, c]) => dockTabNode(g, key, c, key === active)), browserHereSafe() ? dockNewTabButton(g) : null);
     if (focused) n.tabs.querySelector('[data-tab="' + focused + '"]')?.focus({ preventScroll: true });

@@ -11,6 +11,8 @@ body.dock-right .toast { right: calc(var(--dock-right) + 20px); }
 #dock-left .dgroup.dcol { border-left: 0; border-right: 1px solid var(--line-strong); }
 .dgroup.float { padding-bottom: 18px; border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--menu-shadow); overflow: hidden; }
 .dgroup:not(.float) .float-grip { display: none; }
+/* Floating panels stay above the drawer so Claude can be asked about it; a browser goes behind it, as its page cannot be drawn under it. */
+body:is(.drawer-open, .sheet-open) .dgroup.float.showing-browser { z-index: 4; }
 
 .dg-head { display: flex; align-items: flex-end; gap: 6px; min-width: 0; padding: 6px 6px 0; border-bottom: 1px solid var(--line); background: var(--raised); cursor: grab; touch-action: none; }
 .dgroup.moving .dg-head { cursor: grabbing; }
